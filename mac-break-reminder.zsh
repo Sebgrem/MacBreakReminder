@@ -14,6 +14,7 @@ readonly ABSENCE_STATE_PATH="${0:A:h}/absence-state"
 readonly ALERT_ABSENCE_DISMISS_PATH="${0:A:h}/alert-absence-dismiss"
 readonly ALERT_SESSION_PATH="${0:A:h}/alert-session"
 readonly RESET_ALL_PATH="${0:A:h}/reset-all"
+readonly MONITORING_STATE_PATH="${0:A:h}/monitoring-enabled"
 
 integer active_seconds=0
 integer seated_seconds=0
@@ -136,6 +137,7 @@ load_global_state
 load_session_state
 load_absence_state
 load_alert_session
+touch "$MONITORING_STATE_PATH"
 
 while true; do
   load_timings || {

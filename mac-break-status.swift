@@ -1,10 +1,11 @@
 import AppKit
 
-final class StatusController: NSObject, NSApplicationDelegate {
+final class StatusController: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private let statePath = "/Users/seb.grem/Library/Application Support/MacBreakReminder/timing-state"
   private let globalStatePath = "/Users/seb.grem/Library/Application Support/MacBreakReminder/global-state"
   private let absenceStatePath = "/Users/seb.grem/Library/Application Support/MacBreakReminder/absence-state"
   private let resetAllPath = "/Users/seb.grem/Library/Application Support/MacBreakReminder/reset-all"
+  private let monitoringStatePath = "/Users/seb.grem/Library/Application Support/MacBreakReminder/monitoring-enabled"
   private let configPath = "/Users/seb.grem/Library/Application Support/MacBreakReminder/timing.conf"
   private let reminderLaunchAgentPath = "/Users/seb.grem/Library/LaunchAgents/com.mac.break-reminder.plist"
   private let statusLaunchAgentPath = "/Users/seb.grem/Library/LaunchAgents/com.mac.break-status.plist"
@@ -12,7 +13,7 @@ final class StatusController: NSObject, NSApplicationDelegate {
   private let activityMenuItem = NSMenuItem(title: "Activity duration: --", action: nil, keyEquivalent: "")
   private let globalDurationMenuItem = NSMenuItem(title: "Global duration: --", action: nil, keyEquivalent: "")
   private let startMenuItem = NSMenuItem(title: "Start monitoring", action: #selector(startMonitoring), keyEquivalent: "")
-  private let restartMenuItem = NSMenuItem(title: "Restart monitoring", action: #selector(restartMonitoring), keyEquivalent: "")
+  private let restartMenuItem = NSMenuItem(title: "Restart (keep stats)", action: #selector(restartMonitoring), keyEquivalent: "")
   private let stopMenuItem = NSMenuItem(title: "Stop monitoring", action: #selector(stopMonitoring), keyEquivalent: "")
   private let resetAllMenuItem = NSMenuItem(title: "Reset all…", action: #selector(resetAll), keyEquivalent: "")
   private let contextMenu = NSMenu()
@@ -31,7 +32,9 @@ final class StatusController: NSObject, NSApplicationDelegate {
     contextMenu.addItem(stopMenuItem)
     contextMenu.addItem(.separator())
     contextMenu.addItem(resetAllMenuItem)
+    contextMenu.autoenablesItems = false
     contextMenu.items.forEach { $0.target = self }
+    contextMenu.delegate = self
     statusItem.button?.target = self
     statusItem.button?.action = #selector(handleStatusClick)
     statusItem.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
@@ -41,11 +44,25 @@ final class StatusController: NSObject, NSApplicationDelegate {
   }
 
   @objc private func showContextMenu() {
+    updateMonitoringMenuState()
+    statusItem.popUpMenu(contextMenu)
+  }
+
+  func menuWillOpen(_ menu: NSMenu) {
+    guard menu == contextMenu else { return }
+    updateMonitoringMenuState()
+  }
+
+  func menuNeedsUpdate(_ menu: NSMenu) {
+    guard menu == contextMenu else { return }
+    updateMonitoringMenuState()
+  }
+
+  private func updateMonitoringMenuState() {
     let isMonitoring = monitoringIsRunning()
     startMenuItem.isEnabled = !isMonitoring
     restartMenuItem.isEnabled = isMonitoring
     stopMenuItem.isEnabled = isMonitoring
-    statusItem.popUpMenu(contextMenu)
   }
 
   @objc private func handleStatusClick() {
@@ -103,20 +120,28 @@ final class StatusController: NSObject, NSApplicationDelegate {
 
   @objc private func startMonitoring() {
     let userDomain = "gui/\(getuid())"
-    launchctl(arguments: ["bootstrap", userDomain, reminderLaunchAgentPath])
+    guard launchctl(arguments: ["bootstrap", userDomain, reminderLaunchAgentPath]) else { return }
+    try? Data().write(to: URL(fileURLWithPath: monitoringStatePath), options: .atomic)
+    updateMonitoringMenuState()
   }
 
   @objc private func stopMonitoring() {
+    let alert = NSAlert()
+    alert.messageText = "Stop monitoring?"
+    alert.informativeText = "The break reminder will stay stopped until you choose Start monitoring. Global activity is kept."
+    alert.addButton(withTitle: "Stop monitoring")
+    alert.addButton(withTitle: "Cancel")
+    guard alert.runModal() == .alertFirstButtonReturn else { return }
     let userDomain = "gui/\(getuid())"
-    launchctl(arguments: ["bootout", userDomain, reminderLaunchAgentPath])
+    guard launchctl(arguments: ["bootout", userDomain, reminderLaunchAgentPath]) else { return }
+    try? FileManager.default.removeItem(atPath: monitoringStatePath)
     try? FileManager.default.removeItem(atPath: statePath)
     try? FileManager.default.removeItem(atPath: absenceStatePath)
+    updateMonitoringMenuState()
   }
 
   @objc private func restartMonitoring() {
-    let userDomain = "gui/\(getuid())"
-    launchctl(arguments: ["bootout", userDomain, reminderLaunchAgentPath])
-    launchctl(arguments: ["bootstrap", userDomain, reminderLaunchAgentPath])
+    launchctl(arguments: ["kickstart", "-k", "gui/\(getuid())/com.mac.break-reminder"])
   }
 
   @objc private func resetAll() {
@@ -159,20 +184,16 @@ final class StatusController: NSObject, NSApplicationDelegate {
   }
 
   private func monitoringIsRunning() -> Bool {
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/bin/launchctl")
-    process.arguments = ["print", "gui/\(getuid())/com.mac.break-reminder"]
-    try? process.run()
-    process.waitUntilExit()
-    return process.terminationStatus == 0
+    FileManager.default.fileExists(atPath: monitoringStatePath)
   }
 
-  private func launchctl(arguments: [String]) {
+  @discardableResult private func launchctl(arguments: [String]) -> Bool {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/bin/launchctl")
     process.arguments = arguments
-    try? process.run()
+    guard (try? process.run()) != nil else { return false }
     process.waitUntilExit()
+    return process.terminationStatus == 0
   }
 
   private func updateLabel() {

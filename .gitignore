@@ -11,4 +11,5 @@
 /walk-timeout
 /alert-absence-dismiss
 /alert-session
+/monitoring-enabled
 /*.tmp
