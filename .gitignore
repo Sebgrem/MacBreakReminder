@@ -1,0 +1,14 @@
+/mac-break-alert
+/mac-break-status
+/active-seconds
+/absence-state
+/global-state
+/timing-state
+/walk-state
+/walk-started
+/walk-finished
+/walk-cancelled
+/walk-timeout
+/alert-absence-dismiss
+/alert-session
+/*.tmp
