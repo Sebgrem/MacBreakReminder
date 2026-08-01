@@ -255,7 +255,7 @@ final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     countdown?.stringValue = String(format: "%02d:%02d", totalSeconds / 60, totalSeconds % 60)
     guard completionInputMonitor == nil else { return }
-    completionInputMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown, .scrollWheel]) { [weak self] event in
+    completionInputMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDown, .rightMouseDown, .keyDown, .scrollWheel]) { [weak self] event in
       self?.finishWalk()
       return nil
     }
