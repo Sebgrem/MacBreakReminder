@@ -12,4 +12,6 @@
 /alert-absence-dismiss
 /alert-session
 /monitoring-enabled
+/break-timer-enabled
+/restart-break-timer
 /*.tmp

@@ -8,7 +8,7 @@ A lightweight macOS break reminder that forces to walk and tracks a local work s
 - Walk reminder after a configurable active-session target.
 - Full-screen walking timer that pauses when new keyboard or mouse activity is detected.
 - Desk-absence detection that resets the local session and excludes time away from global activity.
-- All timing values are configurable in `timing.conf`.
+- All timing values, visible texts and alert colors are configurable in `timing.conf`.
 
 ## Configuration
 
@@ -27,10 +27,17 @@ Key settings include:
 - `WALK_RESUME_IDLE_SECONDS`: inactivity needed to clear **Please walk** and resume the countdown.
 - `DESK_ABSENCE_SECONDS`: inactivity treated as time away from the desk.
 
+Text values support placeholders such as `{seconds}`, `{duration}` and `{percent}`. Colors accept macOS names listed in
+the configuration file or quoted `#RRGGBB` and `#RRGGBBAA` values. Inline `#` comments remain supported outside quoted
+values, and saving from **Edit timings…** preserves every customized text, color and comment.
+
+Android Studio can run **MacBreakReminder - Build & Relaunch** from the Run configurations. It compiles the Swift alert
+and status binaries, then restarts both macOS LaunchAgents.
+
 ## Controls
 
-- Left-click the menu bar timer to switch between `session / target` and `active / global` duration.
-- Right-click it for timing, Start, Restart, Stop and Reset all controls.
+- Left-click the menu bar timer to switch between remaining time and global activity; right-click it for session, activity and global details.
+- Right-click it to edit timings, suspend/resume or restart the break timer while keeping activity statistics, or reset everything.
 - The initial **Take a walk** reminder automatically closes and returns after its configured retry delay if unanswered.
 
 ## Privacy

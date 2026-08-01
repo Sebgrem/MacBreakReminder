@@ -2,34 +2,35 @@ import AppKit
 
 final class StatusController: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private let statePath = "/Users/seb.grem/Library/Application Support/MacBreakReminder/timing-state"
-  private let globalStatePath = "/Users/seb.grem/Library/Application Support/MacBreakReminder/global-state"
-  private let absenceStatePath = "/Users/seb.grem/Library/Application Support/MacBreakReminder/absence-state"
   private let resetAllPath = "/Users/seb.grem/Library/Application Support/MacBreakReminder/reset-all"
-  private let monitoringStatePath = "/Users/seb.grem/Library/Application Support/MacBreakReminder/monitoring-enabled"
+  private let restartBreakTimerPath = "/Users/seb.grem/Library/Application Support/MacBreakReminder/restart-break-timer"
+  private let breakTimerStatePath = "/Users/seb.grem/Library/Application Support/MacBreakReminder/break-timer-enabled"
   private let configPath = "/Users/seb.grem/Library/Application Support/MacBreakReminder/timing.conf"
-  private let reminderLaunchAgentPath = "/Users/seb.grem/Library/LaunchAgents/com.mac.break-reminder.plist"
-  private let statusLaunchAgentPath = "/Users/seb.grem/Library/LaunchAgents/com.mac.break-status.plist"
   private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-  private let activityMenuItem = NSMenuItem(title: "Activity duration: --", action: nil, keyEquivalent: "")
-  private let globalDurationMenuItem = NSMenuItem(title: "Global duration: --", action: nil, keyEquivalent: "")
-  private let startMenuItem = NSMenuItem(title: "Start monitoring", action: #selector(startMonitoring), keyEquivalent: "")
-  private let restartMenuItem = NSMenuItem(title: "Restart (keep stats)", action: #selector(restartMonitoring), keyEquivalent: "")
-  private let stopMenuItem = NSMenuItem(title: "Stop monitoring", action: #selector(stopMonitoring), keyEquivalent: "")
-  private let resetAllMenuItem = NSMenuItem(title: "Reset all…", action: #selector(resetAll), keyEquivalent: "")
+  private let activityMenuItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+  private let globalDurationMenuItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+  private let sessionStatusMenuItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+  private let editTimingsMenuItem = NSMenuItem(title: "", action: #selector(editTimings), keyEquivalent: "")
+  private let restartMenuItem = NSMenuItem(title: "", action: #selector(restartBreakTimer), keyEquivalent: "")
+  private let suspendResumeMenuItem = NSMenuItem(title: "", action: #selector(toggleSuspendResume), keyEquivalent: "")
+  private let resetAllMenuItem = NSMenuItem(title: "", action: #selector(resetAll), keyEquivalent: "")
   private let contextMenu = NSMenu()
   private var displayMode = 0
+  private var configuration: MacBreakConfig { MacBreakConfig(path: configPath) }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     statusItem.button?.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
-    activityMenuItem.isEnabled = false
-    globalDurationMenuItem.isEnabled = false
+    activityMenuItem.isEnabled = true
+    globalDurationMenuItem.isEnabled = true
+    sessionStatusMenuItem.isEnabled = true
+    refreshConfiguredTexts()
     contextMenu.addItem(activityMenuItem)
     contextMenu.addItem(globalDurationMenuItem)
+    contextMenu.addItem(sessionStatusMenuItem)
     contextMenu.addItem(.separator())
-    contextMenu.addItem(NSMenuItem(title: "Edit timings…", action: #selector(editTimings), keyEquivalent: ""))
-    contextMenu.addItem(startMenuItem)
+    contextMenu.addItem(editTimingsMenuItem)
     contextMenu.addItem(restartMenuItem)
-    contextMenu.addItem(stopMenuItem)
+    contextMenu.addItem(suspendResumeMenuItem)
     contextMenu.addItem(.separator())
     contextMenu.addItem(resetAllMenuItem)
     contextMenu.autoenablesItems = false
@@ -44,25 +45,41 @@ final class StatusController: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
 
   @objc private func showContextMenu() {
-    updateMonitoringMenuState()
-    statusItem.popUpMenu(contextMenu)
+    updateBreakTimerMenuState()
+    guard let button = statusItem.button else { return }
+    contextMenu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height), in: button)
   }
 
   func menuWillOpen(_ menu: NSMenu) {
     guard menu == contextMenu else { return }
-    updateMonitoringMenuState()
+    updateBreakTimerMenuState()
   }
 
   func menuNeedsUpdate(_ menu: NSMenu) {
     guard menu == contextMenu else { return }
-    updateMonitoringMenuState()
+    updateBreakTimerMenuState()
   }
 
-  private func updateMonitoringMenuState() {
-    let isMonitoring = monitoringIsRunning()
-    startMenuItem.isEnabled = !isMonitoring
-    restartMenuItem.isEnabled = isMonitoring
-    stopMenuItem.isEnabled = isMonitoring
+  private func updateBreakTimerMenuState() {
+    refreshConfiguredTexts()
+    restartMenuItem.isEnabled = true
+    suspendResumeMenuItem.isEnabled = true
+  }
+
+  private func refreshConfiguredTexts() {
+    let configuration = configuration
+    editTimingsMenuItem.title = configuration.text("MENU_EDIT_TIMINGS_TEXT")
+    restartMenuItem.title = configuration.text("MENU_RESTART_TEXT")
+    suspendResumeMenuItem.title = configuration.text(breakTimerIsRunning() ? "MENU_SUSPEND_TEXT" : "MENU_RESUME_TEXT")
+    resetAllMenuItem.title = configuration.text("MENU_RESET_ALL_TEXT")
+    applyMenuTextColor(configuration)
+  }
+
+  private func applyMenuTextColor(_ configuration: MacBreakConfig) {
+    let color = configuration.color("MENU_TEXT_COLOR", fallback: .labelColor)
+    for item in contextMenu.items where !item.isSeparatorItem {
+      item.attributedTitle = NSAttributedString(string: item.title, attributes: [.foregroundColor: color])
+    }
   }
 
   @objc private func handleStatusClick() {
@@ -76,6 +93,7 @@ final class StatusController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
   @objc private func editTimings() {
     NSApp.activate(ignoringOtherApps: true)
+    let configuration = configuration
     let values = timingValues()
     let activeField = NSTextField(string: values.active)
     let pauseField = NSTextField(string: values.pause)
@@ -89,74 +107,67 @@ final class StatusController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     form.alignment = .leading
     form.distribution = .fill
     form.spacing = 10
-    form.addArrangedSubview(row(label: "Reminder after (seconds)", description: "Time worked before a walk reminder can appear.", field: activeField))
-    form.addArrangedSubview(row(label: "Natural pause (seconds)", description: "Keyboard or mouse inactivity required before a walk reminder appears after the target is reached.", field: pauseField))
-    form.addArrangedSubview(row(label: "Walk duration (seconds)", description: "Active walking time required to complete the break.", field: walkField))
-    form.addArrangedSubview(row(label: "Walk resume pause (seconds)", description: "Inactivity required to clear Please walk and resume the countdown.", field: walkResumeField))
-    form.addArrangedSubview(row(label: "Alert retry (seconds)", description: "Delay before a manually dismissed reminder returns.", field: retryField))
-    form.addArrangedSubview(row(label: "Auto-close retry (seconds)", description: "Delay before an unanswered reminder returns.", field: timeoutRetryField))
-    form.addArrangedSubview(row(label: "Desk absence (seconds)", description: "Inactivity treated as time away from the desk; it resets the local timer and excludes that time globally.", field: absenceField))
+    form.addArrangedSubview(row(label: configuration.text("TIMINGS_ACTIVE_LABEL"), description: configuration.text("TIMINGS_ACTIVE_DESCRIPTION"), field: activeField))
+    form.addArrangedSubview(row(label: configuration.text("TIMINGS_PAUSE_LABEL"), description: configuration.text("TIMINGS_PAUSE_DESCRIPTION"), field: pauseField))
+    form.addArrangedSubview(row(label: configuration.text("TIMINGS_WALK_LABEL"), description: configuration.text("TIMINGS_WALK_DESCRIPTION"), field: walkField))
+    form.addArrangedSubview(row(label: configuration.text("TIMINGS_WALK_RESUME_LABEL"), description: configuration.text("TIMINGS_WALK_RESUME_DESCRIPTION"), field: walkResumeField))
+    form.addArrangedSubview(row(label: configuration.text("TIMINGS_RETRY_LABEL"), description: configuration.text("TIMINGS_RETRY_DESCRIPTION"), field: retryField))
+    form.addArrangedSubview(row(label: configuration.text("TIMINGS_AUTO_RETRY_LABEL"), description: configuration.text("TIMINGS_AUTO_RETRY_DESCRIPTION"), field: timeoutRetryField))
+    form.addArrangedSubview(row(label: configuration.text("TIMINGS_ABSENCE_LABEL"), description: configuration.text("TIMINGS_ABSENCE_DESCRIPTION"), field: absenceField))
     form.setFrameSize(NSSize(width: 440, height: 276))
 
     let alert = NSAlert()
-    alert.messageText = "Mac Break timings"
-    alert.informativeText = "Changes apply automatically."
+    alert.messageText = configuration.text("TIMINGS_DIALOG_TITLE")
+    alert.informativeText = configuration.text("TIMINGS_DIALOG_DESCRIPTION")
     alert.accessoryView = form
-    alert.addButton(withTitle: "Save")
-    alert.addButton(withTitle: "Cancel")
+    alert.addButton(withTitle: configuration.text("BUTTON_SAVE_TEXT"))
+    alert.addButton(withTitle: configuration.text("BUTTON_CANCEL_TEXT"))
     guard alert.runModal() == .alertFirstButtonReturn else { return }
     guard let poll = Int(values.poll), let active = Int(activeField.stringValue), let pause = Int(pauseField.stringValue), let walk = Int(walkField.stringValue), let walkResume = Int(walkResumeField.stringValue), let retry = Int(retryField.stringValue), let timeoutRetry = Int(timeoutRetryField.stringValue), let absence = Int(absenceField.stringValue), poll > 0, active > 0, pause > 0, walk > 0, walkResume > 0, retry > 0, timeoutRetry > 0, absence > pause else {
       let error = NSAlert()
-      error.messageText = "Invalid timing values"
-      error.informativeText = "Use positive numbers. Desk absence must be greater than natural pause."
-      error.addButton(withTitle: "OK")
+      error.messageText = configuration.text("TIMINGS_INVALID_TITLE")
+      error.informativeText = configuration.text("TIMINGS_INVALID_DESCRIPTION")
+      error.addButton(withTitle: configuration.text("BUTTON_OK_TEXT"))
       error.runModal()
       return
     }
 
-    let configuration = "# Monitoring polling interval, in seconds.\nPOLL_SECONDS=\(poll)\n\n# Time before a reminder, in seconds.\nACTIVE_TARGET_SECONDS=\(active)\n\n# Keyboard/mouse inactivity before a reminder, in seconds.\nNATURAL_PAUSE_SECONDS=\(pause)\n\n# Confirmed walk duration, in seconds.\nWALK_DURATION_SECONDS=\(walk)\n\n# Inactivity before Please walk clears and the countdown resumes, in seconds.\nWALK_RESUME_IDLE_SECONDS=\(walkResume)\n\n# Delay before an unconfirmed alert reappears, in seconds.\nALERT_RETRY_SECONDS=\(retry)\n\n# Delay before an automatically closed alert reappears, in seconds.\nALERT_TIMEOUT_RETRY_SECONDS=\(timeoutRetry)\n\n# Inactivity considered as time away from the desk, in seconds.\nDESK_ABSENCE_SECONDS=\(absence)\n"
-    try? configuration.write(toFile: configPath, atomically: true, encoding: .utf8)
+    let replacements = ["POLL_SECONDS": String(poll), "ACTIVE_TARGET_SECONDS": String(active), "NATURAL_PAUSE_SECONDS": String(pause), "WALK_DURATION_SECONDS": String(walk), "WALK_RESUME_IDLE_SECONDS": String(walkResume), "ALERT_RETRY_SECONDS": String(retry), "ALERT_TIMEOUT_RETRY_SECONDS": String(timeoutRetry), "DESK_ABSENCE_SECONDS": String(absence)]
+    try? MacBreakConfig.replaceValues(at: configPath, with: replacements)
   }
 
-  @objc private func startMonitoring() {
-    let userDomain = "gui/\(getuid())"
-    guard launchctl(arguments: ["bootstrap", userDomain, reminderLaunchAgentPath]) else { return }
-    try? Data().write(to: URL(fileURLWithPath: monitoringStatePath), options: .atomic)
-    updateMonitoringMenuState()
-  }
-
-  @objc private func stopMonitoring() {
+  @objc private func toggleSuspendResume() {
+    guard breakTimerIsRunning() else {
+      try? Data().write(to: URL(fileURLWithPath: breakTimerStatePath), options: .atomic)
+      updateBreakTimerMenuState()
+      return
+    }
+    let configuration = configuration
     let alert = NSAlert()
-    alert.messageText = "Stop monitoring?"
-    alert.informativeText = "The break reminder will stay stopped until you choose Start monitoring. Global activity is kept."
-    alert.addButton(withTitle: "Stop monitoring")
-    alert.addButton(withTitle: "Cancel")
+    alert.messageText = configuration.text("SUSPEND_DIALOG_TITLE")
+    alert.informativeText = configuration.text("SUSPEND_DIALOG_DESCRIPTION")
+    alert.addButton(withTitle: configuration.text("BUTTON_SUSPEND_TEXT"))
+    alert.addButton(withTitle: configuration.text("BUTTON_CANCEL_TEXT"))
     guard alert.runModal() == .alertFirstButtonReturn else { return }
-    let userDomain = "gui/\(getuid())"
-    guard launchctl(arguments: ["bootout", userDomain, reminderLaunchAgentPath]) else { return }
-    try? FileManager.default.removeItem(atPath: monitoringStatePath)
-    try? FileManager.default.removeItem(atPath: statePath)
-    try? FileManager.default.removeItem(atPath: absenceStatePath)
-    updateMonitoringMenuState()
+    try? FileManager.default.removeItem(atPath: breakTimerStatePath)
+    updateBreakTimerMenuState()
   }
 
-  @objc private func restartMonitoring() {
-    launchctl(arguments: ["kickstart", "-k", "gui/\(getuid())/com.mac.break-reminder"])
+  @objc private func restartBreakTimer() {
+    try? Data().write(to: URL(fileURLWithPath: restartBreakTimerPath), options: .atomic)
+    try? Data().write(to: URL(fileURLWithPath: breakTimerStatePath), options: .atomic)
+    updateBreakTimerMenuState()
   }
 
   @objc private func resetAll() {
+    let configuration = configuration
     let alert = NSAlert()
-    alert.messageText = "Reset all counters?"
-    alert.informativeText = "This resets the current session and global activity percentage."
-    alert.addButton(withTitle: "Reset all")
-    alert.addButton(withTitle: "Cancel")
+    alert.messageText = configuration.text("RESET_DIALOG_TITLE")
+    alert.informativeText = configuration.text("RESET_DIALOG_DESCRIPTION")
+    alert.addButton(withTitle: configuration.text("BUTTON_RESET_ALL_TEXT"))
+    alert.addButton(withTitle: configuration.text("BUTTON_CANCEL_TEXT"))
     guard alert.runModal() == .alertFirstButtonReturn else { return }
-    if monitoringIsRunning() {
-      try? Data().write(to: URL(fileURLWithPath: resetAllPath), options: .atomic)
-      return
-    }
-    try? FileManager.default.removeItem(atPath: globalStatePath)
-    try? FileManager.default.removeItem(atPath: statePath)
+    try? Data().write(to: URL(fileURLWithPath: resetAllPath), options: .atomic)
   }
 
   private func row(label: String, description: String, field: NSTextField) -> NSStackView {
@@ -175,40 +186,30 @@ final class StatusController: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
 
   private func timingValues() -> (poll: String, active: String, pause: String, walk: String, walkResume: String, retry: String, timeoutRetry: String, absence: String) {
-    guard let configuration = try? String(contentsOfFile: configPath, encoding: .utf8) else { return ("", "", "", "", "", "", "", "") }
-    func value(named name: String, defaultValue: String) -> String {
-      guard let line = configuration.split(separator: "\n").first(where: { $0.hasPrefix("\(name)=") }) else { return defaultValue }
-      return line.dropFirst(name.count + 1).split(whereSeparator: { $0 == " " || $0 == "#" }).first.map(String.init) ?? defaultValue
-    }
-    return (value(named: "POLL_SECONDS", defaultValue: ""), value(named: "ACTIVE_TARGET_SECONDS", defaultValue: ""), value(named: "NATURAL_PAUSE_SECONDS", defaultValue: ""), value(named: "WALK_DURATION_SECONDS", defaultValue: ""), value(named: "WALK_RESUME_IDLE_SECONDS", defaultValue: ""), value(named: "ALERT_RETRY_SECONDS", defaultValue: ""), value(named: "ALERT_TIMEOUT_RETRY_SECONDS", defaultValue: ""), value(named: "DESK_ABSENCE_SECONDS", defaultValue: ""))
+    let configuration = configuration
+    return (configuration.text("POLL_SECONDS"), configuration.text("ACTIVE_TARGET_SECONDS"), configuration.text("NATURAL_PAUSE_SECONDS"), configuration.text("WALK_DURATION_SECONDS"), configuration.text("WALK_RESUME_IDLE_SECONDS"), configuration.text("ALERT_RETRY_SECONDS"), configuration.text("ALERT_TIMEOUT_RETRY_SECONDS"), configuration.text("DESK_ABSENCE_SECONDS"))
   }
 
-  private func monitoringIsRunning() -> Bool {
-    FileManager.default.fileExists(atPath: monitoringStatePath)
-  }
-
-  @discardableResult private func launchctl(arguments: [String]) -> Bool {
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/bin/launchctl")
-    process.arguments = arguments
-    guard (try? process.run()) != nil else { return false }
-    process.waitUntilExit()
-    return process.terminationStatus == 0
+  private func breakTimerIsRunning() -> Bool {
+    FileManager.default.fileExists(atPath: breakTimerStatePath)
   }
 
   private func updateLabel() {
+    let configuration = configuration
     guard let rawValue = try? String(contentsOfFile: statePath, encoding: .utf8) else {
-      statusItem.button?.title = "⏳ --:--"
-      activityMenuItem.title = "Activity duration: --"
-      globalDurationMenuItem.title = "Global duration: --"
+      statusItem.button?.title = configuration.text("STATUS_UNAVAILABLE_TEXT")
+      globalDurationMenuItem.title = configuration.text("MENU_GLOBAL_DURATION_TEXT").replacingTokens(["duration": configuration.text("DURATION_UNAVAILABLE_TEXT")])
+      activityMenuItem.title = configuration.text("MENU_ACTIVITY_DURATION_TEXT").replacingTokens(["duration": configuration.text("DURATION_UNAVAILABLE_TEXT"), "percent": configuration.text("PERCENT_UNAVAILABLE_TEXT")])
+      sessionStatusMenuItem.title = configuration.text("MENU_SESSION_STATUS_TEXT").replacingTokens(["elapsed": configuration.text("DURATION_UNAVAILABLE_TEXT"), "target": configuration.text("DURATION_UNAVAILABLE_TEXT"), "percent": configuration.text("PERCENT_UNAVAILABLE_TEXT")])
       return
     }
 
     let values = rawValue.split(whereSeparator: { $0.isWhitespace })
     guard values.count == 8, let seatedSeconds = Int(values[0]), let walkActive = Int(values[3]), let walkComplete = Int(values[4]), let walkTotalSeconds = Int(values[5]), let globalSeconds = Int(values[6]), let globalActiveSeconds = Int(values[7]), globalSeconds > 0 else {
-      statusItem.button?.title = "⏳ --:--"
-      activityMenuItem.title = "Activity duration: --"
-      globalDurationMenuItem.title = "Global duration: --"
+      statusItem.button?.title = configuration.text("STATUS_UNAVAILABLE_TEXT")
+      globalDurationMenuItem.title = configuration.text("MENU_GLOBAL_DURATION_TEXT").replacingTokens(["duration": configuration.text("DURATION_UNAVAILABLE_TEXT")])
+      activityMenuItem.title = configuration.text("MENU_ACTIVITY_DURATION_TEXT").replacingTokens(["duration": configuration.text("DURATION_UNAVAILABLE_TEXT"), "percent": configuration.text("PERCENT_UNAVAILABLE_TEXT")])
+      sessionStatusMenuItem.title = configuration.text("MENU_SESSION_STATUS_TEXT").replacingTokens(["elapsed": configuration.text("DURATION_UNAVAILABLE_TEXT"), "target": configuration.text("DURATION_UNAVAILABLE_TEXT"), "percent": configuration.text("PERCENT_UNAVAILABLE_TEXT")])
       return
     }
 
@@ -216,18 +217,22 @@ final class StatusController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let activityPercentage = Double(safeGlobalActiveSeconds) / Double(globalSeconds) * 100
     let percentageText = String(format: "%.0f", activityPercentage)
     if displayMode == 1 {
-      statusItem.button?.title = "📊 \(formattedDuration(safeGlobalActiveSeconds)) / \(formattedDuration(globalSeconds)) · \(percentageText)%"
+      statusItem.button?.title = configuration.text("STATUS_GLOBAL_TEXT").replacingTokens(["active": formattedDuration(safeGlobalActiveSeconds), "global": formattedDuration(globalSeconds), "percent": percentageText])
     } else if walkActive == 1 {
       let displayedWalkSeconds = walkTotalSeconds
-      let walkIcon = walkComplete == 1 ? "🏁" : "🚶"
+      let walkIcon = configuration.text(walkComplete == 1 ? "STATUS_WALK_COMPLETE_ICON" : "STATUS_WALK_ICON")
       let walkTime = String(format: "%02d:%02d", displayedWalkSeconds / 60, displayedWalkSeconds % 60)
-      statusItem.button?.title = "\(walkIcon) \(walkTime) · \(percentageText)%"
+      statusItem.button?.title = configuration.text("STATUS_WALK_TEXT").replacingTokens(["icon": walkIcon, "time": walkTime, "percent": percentageText])
     } else {
       let targetSeconds = activeTargetSeconds()
-      statusItem.button?.title = String(format: "⏳ %02d:%02d / %02d:%02d · %@%%", seatedSeconds / 60, seatedSeconds % 60, targetSeconds / 60, targetSeconds % 60, percentageText)
+      let remainingSeconds = max(targetSeconds - seatedSeconds, 0)
+      statusItem.button?.title = configuration.text("STATUS_REMAINING_TEXT").replacingTokens(["remaining": formattedDuration(remainingSeconds), "percent": percentageText])
     }
-    activityMenuItem.title = "Activity duration: \(formattedDuration(safeGlobalActiveSeconds))"
-    globalDurationMenuItem.title = "Global duration: \(formattedDuration(globalSeconds))"
+    globalDurationMenuItem.title = configuration.text("MENU_GLOBAL_DURATION_TEXT").replacingTokens(["duration": formattedDuration(globalSeconds)])
+    activityMenuItem.title = configuration.text("MENU_ACTIVITY_DURATION_TEXT").replacingTokens(["duration": formattedDuration(safeGlobalActiveSeconds), "percent": percentageText])
+    let targetSeconds = activeTargetSeconds()
+    sessionStatusMenuItem.title = configuration.text("MENU_SESSION_STATUS_TEXT").replacingTokens(["elapsed": formattedDuration(seatedSeconds), "target": formattedDuration(targetSeconds), "percent": percentageText])
+    applyMenuTextColor(configuration)
   }
 
   private func formattedDuration(_ seconds: Int) -> String {
@@ -238,15 +243,17 @@ final class StatusController: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
 
   private func activeTargetSeconds() -> Int {
-    guard let configuration = try? String(contentsOfFile: configPath, encoding: .utf8) else { return 0 }
-    guard let line = configuration.split(separator: "\n").first(where: { $0.hasPrefix("ACTIVE_TARGET_SECONDS=") }) else { return 0 }
-    let rawValue = line.dropFirst("ACTIVE_TARGET_SECONDS=".count).split(whereSeparator: { $0 == " " || $0 == "#" }).first.map(String.init) ?? "0"
-    return max(Int(rawValue) ?? 0, 0)
+    max(configuration.integer("ACTIVE_TARGET_SECONDS") ?? 0, 0)
   }
 }
 
-let app = NSApplication.shared
-let controller = StatusController()
-app.delegate = controller
-app.setActivationPolicy(.accessory)
-app.run()
+@main
+struct MacBreakStatusApp {
+  static func main() {
+    let app = NSApplication.shared
+    let controller = StatusController()
+    app.delegate = controller
+    app.setActivationPolicy(.accessory)
+    app.run()
+  }
+}

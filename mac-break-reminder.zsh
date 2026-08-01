@@ -14,7 +14,8 @@ readonly ABSENCE_STATE_PATH="${0:A:h}/absence-state"
 readonly ALERT_ABSENCE_DISMISS_PATH="${0:A:h}/alert-absence-dismiss"
 readonly ALERT_SESSION_PATH="${0:A:h}/alert-session"
 readonly RESET_ALL_PATH="${0:A:h}/reset-all"
-readonly MONITORING_STATE_PATH="${0:A:h}/monitoring-enabled"
+readonly BREAK_TIMER_STATE_PATH="${0:A:h}/break-timer-enabled"
+readonly RESTART_BREAK_TIMER_PATH="${0:A:h}/restart-break-timer"
 
 integer active_seconds=0
 integer seated_seconds=0
@@ -31,6 +32,7 @@ integer desk_absent=0
 integer waiting_for_work=1
 integer reminder_sent=0
 integer alert_retry_at=0
+integer break_timer_was_enabled=1
 typeset current_alert_session=""
 integer previous_tick=$(date +%s)
 
@@ -74,6 +76,23 @@ consume_alert_signal() {
 clear_alert_session() {
   current_alert_session=""
   rm -f "$ALERT_SESSION_PATH"
+}
+
+reset_break_timer_state() {
+  seated_seconds=0
+  active_seconds=0
+  walking_active=0
+  walking_complete=0
+  walking_remaining=0
+  walking_total_seconds=0
+  walking_paused=0
+  walking_waiting_for_idle=0
+  walking_last_idle_milliseconds=-1
+  reminder_sent=0
+  alert_retry_at=0
+  waiting_for_work=1
+  clear_alert_session
+  rm -f "$WALK_START_PATH" "$WALK_FINISH_PATH" "$WALK_CANCEL_PATH" "$WALK_TIMEOUT_PATH"
 }
 
 write_timing_state() {
@@ -137,7 +156,7 @@ load_global_state
 load_session_state
 load_absence_state
 load_alert_session
-touch "$MONITORING_STATE_PATH"
+touch "$BREAK_TIMER_STATE_PATH"
 
 while true; do
   load_timings || {
@@ -150,8 +169,19 @@ while true; do
   previous_tick=$now
   (( elapsed != POLL_SECONDS )) && elapsed=$POLL_SECONDS
   integer session_reset=0
+  integer break_timer_enabled=0
+  [[ -f "$BREAK_TIMER_STATE_PATH" ]] && break_timer_enabled=1
 
-  if consume_alert_signal "$WALK_START_PATH"; then
+  if [[ -f "$RESTART_BREAK_TIMER_PATH" ]]; then
+    rm -f "$RESTART_BREAK_TIMER_PATH"
+    touch "$BREAK_TIMER_STATE_PATH"
+    print -n -- '' > "$ALERT_ABSENCE_DISMISS_PATH"
+    reset_break_timer_state
+    break_timer_enabled=1
+    break_timer_was_enabled=1
+  fi
+
+  if (( break_timer_enabled == 1 )) && consume_alert_signal "$WALK_START_PATH"; then
     walking_active=1
     walking_complete=0
     walking_remaining=$WALK_DURATION_SECONDS
@@ -162,19 +192,19 @@ while true; do
     alert_retry_at=0
   fi
 
-  if consume_alert_signal "$WALK_CANCEL_PATH"; then
+  if (( break_timer_enabled == 1 )) && consume_alert_signal "$WALK_CANCEL_PATH"; then
     reminder_sent=0
     alert_retry_at=$((now + ALERT_RETRY_SECONDS))
     clear_alert_session
   fi
 
-  if consume_alert_signal "$WALK_TIMEOUT_PATH"; then
+  if (( break_timer_enabled == 1 )) && consume_alert_signal "$WALK_TIMEOUT_PATH"; then
     reminder_sent=0
     alert_retry_at=$((now + ALERT_TIMEOUT_RETRY_SECONDS))
     clear_alert_session
   fi
 
-  if consume_alert_signal "$WALK_FINISH_PATH"; then
+  if (( break_timer_enabled == 1 )) && consume_alert_signal "$WALK_FINISH_PATH"; then
     seated_seconds=0
     active_seconds=0
     walking_active=0
@@ -211,6 +241,26 @@ while true; do
     clear_alert_session
   fi
 
+  if (( break_timer_enabled == 0 )); then
+    if (( reminder_sent == 1 || walking_active == 1 )) || [[ -n "$current_alert_session" ]]; then
+      print -n -- '' > "$ALERT_ABSENCE_DISMISS_PATH"
+    fi
+    rm -f "$WALK_START_PATH" "$WALK_FINISH_PATH" "$WALK_CANCEL_PATH" "$WALK_TIMEOUT_PATH"
+    if (( break_timer_was_enabled == 1 )); then
+      walking_active=0
+      walking_complete=0
+      walking_remaining=0
+      walking_total_seconds=0
+      walking_paused=0
+      walking_waiting_for_idle=0
+      walking_last_idle_milliseconds=-1
+      reminder_sent=0
+      alert_retry_at=0
+      clear_alert_session
+    fi
+  fi
+  break_timer_was_enabled=$break_timer_enabled
+
   idle_milliseconds=$(idle_milliseconds) || {
     sleep $POLL_SECONDS
     continue
@@ -224,7 +274,7 @@ while true; do
       seated_seconds=0
       active_seconds=0
       waiting_for_work=1
-      notify_desk_absence
+      (( break_timer_enabled == 1 )) && notify_desk_absence
       if (( reminder_sent == 1 || walking_active == 1 )); then
         print -n -- '' > "$ALERT_ABSENCE_DISMISS_PATH"
         reminder_sent=0
@@ -293,15 +343,17 @@ while true; do
   fi
 
   if (( walking_active == 0 && desk_absent == 0 && session_reset == 0 && waiting_for_work == 0 )); then
-    seated_seconds=$((seated_seconds + elapsed))
     global_seconds=$((global_seconds + elapsed))
     if (( idle < NATURAL_PAUSE_SECONDS )); then
-      active_seconds=$((active_seconds + elapsed))
       global_active_seconds=$((global_active_seconds + elapsed))
+    fi
+    if (( break_timer_enabled == 1 )); then
+      seated_seconds=$((seated_seconds + elapsed))
+      (( idle < NATURAL_PAUSE_SECONDS )) && active_seconds=$((active_seconds + elapsed))
     fi
   fi
 
-  if (( seated_seconds >= ACTIVE_TARGET_SECONDS && reminder_sent == 0 && (( alert_retry_at == 0 && idle >= NATURAL_PAUSE_SECONDS ) || (alert_retry_at > 0 && now >= alert_retry_at) ) )); then
+  if (( break_timer_enabled == 1 && seated_seconds >= ACTIVE_TARGET_SECONDS && reminder_sent == 0 && (( alert_retry_at == 0 && idle >= NATURAL_PAUSE_SECONDS ) || (alert_retry_at > 0 && now >= alert_retry_at) ) )); then
     send_reminder
     reminder_sent=1
     alert_retry_at=0

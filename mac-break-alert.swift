@@ -1,6 +1,7 @@
 import AppKit
 
 final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate {
+  private let configuration = MacBreakConfig(path: "/Users/seb.grem/Library/Application Support/MacBreakReminder/timing.conf")
   private let walkStartPath = "/Users/seb.grem/Library/Application Support/MacBreakReminder/walk-started"
   private let walkFinishPath = "/Users/seb.grem/Library/Application Support/MacBreakReminder/walk-finished"
   private let walkCancelPath = "/Users/seb.grem/Library/Application Support/MacBreakReminder/walk-cancelled"
@@ -41,7 +42,7 @@ final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let size = NSSize(width: screenFrame.width * windowScale, height: screenFrame.height * windowScale)
     let origin = NSPoint(x: screenFrame.midX - size.width / 2, y: screenFrame.midY - size.height / 2)
     let panel = NSPanel(contentRect: NSRect(origin: origin, size: size), styleMask: [.titled, .closable], backing: .buffered, defer: false)
-    panel.title = "Mac Break"
+    panel.title = configuration.text("ALERT_WINDOW_TITLE")
     panel.level = absenceMode ? .screenSaver : .floating
     panel.collectionBehavior = absenceMode ? [.canJoinAllSpaces, .stationary] : [.canJoinAllSpaces, .fullScreenAuxiliary]
     panel.isReleasedWhenClosed = false
@@ -50,35 +51,37 @@ final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     let content = NSView(frame: NSRect(origin: .zero, size: size))
     content.wantsLayer = true
-    content.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+    content.layer?.backgroundColor = configuration.color("ALERT_BACKGROUND_COLOR", fallback: .windowBackgroundColor).cgColor
 
-    let initialMessage = absenceMode ? "Desk absence detected." : "Take a \(walkDuration)-second walk when you are ready."
+    let initialMessageKey = absenceMode ? "ALERT_DESK_ABSENCE_TEXT" : "ALERT_TAKE_WALK_TEXT"
+    let initialMessage = configuration.text(initialMessageKey).replacingTokens(["seconds": String(walkDuration)])
     let message = NSTextField(wrappingLabelWithString: initialMessage)
     message.font = .systemFont(ofSize: absenceMode ? 54 : 30, weight: .semibold)
+    message.textColor = configuration.color("ALERT_TEXT_COLOR", fallback: .labelColor)
     message.alignment = .center
     message.translatesAutoresizingMaskIntoConstraints = false
 
     let countdown = NSTextField(labelWithString: "")
     countdown.font = .monospacedDigitSystemFont(ofSize: 190, weight: .bold)
-    countdown.textColor = .systemBlue
+    countdown.textColor = configuration.color("ALERT_COUNTDOWN_COLOR", fallback: .systemBlue)
     countdown.alignment = .center
     countdown.isHidden = true
     countdown.translatesAutoresizingMaskIntoConstraints = false
 
-    let button = NSButton(title: "OK", target: self, action: #selector(handleButton))
+    let button = NSButton(title: configuration.text("BUTTON_OK_TEXT"), target: self, action: #selector(handleButton))
     button.keyEquivalent = "\r"
     button.font = .systemFont(ofSize: 28, weight: .semibold)
     button.isBordered = false
     button.wantsLayer = true
-    button.layer?.backgroundColor = NSColor(red: 0.08, green: 0.72, blue: 0.39, alpha: 1).cgColor
+    button.layer?.backgroundColor = configuration.color("ALERT_BUTTON_BACKGROUND_COLOR", fallback: .systemGreen).cgColor
     button.layer?.cornerRadius = 36
-    button.contentTintColor = .white
+    button.contentTintColor = configuration.color("ALERT_BUTTON_TEXT_COLOR", fallback: .white)
     button.translatesAutoresizingMaskIntoConstraints = false
 
     content.addSubview(message)
     content.addSubview(countdown)
     content.addSubview(button)
-    let messageCenterYConstraint = message.centerYAnchor.constraint(equalTo: content.centerYAnchor, constant: 25)
+    let messageCenterYConstraint = message.centerYAnchor.constraint(equalTo: content.centerYAnchor, constant: -55)
     let countdownTopConstraint = countdown.topAnchor.constraint(equalTo: message.bottomAnchor, constant: 44)
     let countdownCenterYConstraint = countdown.centerYAnchor.constraint(equalTo: content.centerYAnchor)
     let messageBottomConstraint = message.bottomAnchor.constraint(equalTo: countdown.topAnchor, constant: -56)
@@ -115,11 +118,11 @@ final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate {
       }
       self.dismissalTask = dismissalTask
       DispatchQueue.main.asyncAfter(deadline: .now() + 15, execute: dismissalTask)
-      absenceDismissTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
-        guard let self, FileManager.default.fileExists(atPath: self.absenceDismissPath) else { return }
-        self.dismissedForAbsence = true
-        self.close()
-      }
+    }
+    absenceDismissTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+      guard let self, FileManager.default.fileExists(atPath: self.absenceDismissPath) else { return }
+      self.dismissedForAbsence = true
+      self.close()
     }
   }
 
@@ -165,7 +168,7 @@ final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     dismissalTask?.cancel()
     walkStarted = true
     button?.isHidden = true
-    message?.stringValue = "Enjoy your walk."
+    message?.stringValue = configuration.text("ALERT_WALK_STARTED_TEXT")
     countdown?.isHidden = false
     messageCenterYConstraint?.isActive = false
     countdownTopConstraint?.isActive = false
@@ -210,18 +213,18 @@ final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     guard values.count == 3, let seconds = Int(values[1]), let totalSeconds = Int(values[2]) else { return }
     if values[0] == "countdown" || values[0] == "paused" {
       remainingSeconds = seconds
-      message?.stringValue = values[0] == "paused" ? "Please walk." : "Keep walking."
+      message?.stringValue = configuration.text(values[0] == "paused" ? "ALERT_PLEASE_WALK_TEXT" : "ALERT_KEEP_WALKING_TEXT")
       message?.font = .systemFont(ofSize: values[0] == "paused" ? 96 : 30, weight: .bold)
-      message?.textColor = values[0] == "paused" ? .systemRed : .labelColor
-      countdown?.textColor = values[0] == "paused" ? .systemRed : .systemBlue
+      message?.textColor = values[0] == "paused" ? configuration.color("ALERT_PAUSED_COLOR", fallback: .systemRed) : configuration.color("ALERT_TEXT_COLOR", fallback: .labelColor)
+      countdown?.textColor = values[0] == "paused" ? configuration.color("ALERT_PAUSED_COLOR", fallback: .systemRed) : configuration.color("ALERT_COUNTDOWN_COLOR", fallback: .systemBlue)
       updateCountdown()
       return
     }
     guard values[0] == "complete" else { return }
-    message?.stringValue = "Walk done"
+    message?.stringValue = configuration.text("ALERT_WALK_DONE_TEXT")
     message?.font = .systemFont(ofSize: 72, weight: .bold)
-    message?.textColor = .labelColor
-    countdown?.textColor = NSColor(red: 0.08, green: 0.72, blue: 0.39, alpha: 1)
+    message?.textColor = configuration.color("ALERT_TEXT_COLOR", fallback: .labelColor)
+    countdown?.textColor = configuration.color("ALERT_COMPLETE_COLOR", fallback: .systemGreen)
     if let escapeInputMonitor {
       NSEvent.removeMonitor(escapeInputMonitor)
       self.escapeInputMonitor = nil
@@ -235,12 +238,18 @@ final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate {
   }
 
   private func updateCountdown() {
-    countdown?.stringValue = String(format: "%02d:%02d", remainingSeconds / 60, remainingSeconds % 60)
+    let formattedTime = String(format: "%02d:%02d", remainingSeconds / 60, remainingSeconds % 60)
+    countdown?.stringValue = "\(configuration.text("ALERT_COUNTDOWN_PREFIX"))\(formattedTime)"
   }
 }
 
-let app = NSApplication.shared
-let controller = AlertController()
-app.delegate = controller
-app.setActivationPolicy(.accessory)
-app.run()
+@main
+struct MacBreakAlertApp {
+  static func main() {
+    let app = NSApplication.shared
+    let controller = AlertController()
+    app.delegate = controller
+    app.setActivationPolicy(.accessory)
+    app.run()
+  }
+}
