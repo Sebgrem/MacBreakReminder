@@ -18,6 +18,8 @@ final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate {
   private var walkStateTimer: Timer?
   private var absenceDismissTimer: Timer?
   private var dismissalTask: DispatchWorkItem?
+  private var absenceLocalActivityMonitor: Any?
+  private var absenceGlobalActivityMonitor: Any?
   private var completionInputMonitor: Any?
   private var escapeInputMonitor: Any?
   private var screenLockObserver: NSObjectProtocol?
@@ -119,6 +121,16 @@ final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate {
       self.dismissalTask = dismissalTask
       DispatchQueue.main.asyncAfter(deadline: .now() + 15, execute: dismissalTask)
     }
+    if absenceMode {
+      let activityMask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDown, .rightMouseDown, .scrollWheel, .keyDown]
+      absenceLocalActivityMonitor = NSEvent.addLocalMonitorForEvents(matching: activityMask) { [weak self] event in
+        self?.dismissForActivity()
+        return event
+      }
+      absenceGlobalActivityMonitor = NSEvent.addGlobalMonitorForEvents(matching: activityMask) { [weak self] _ in
+        self?.dismissForActivity()
+      }
+    }
     absenceDismissTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
       guard let self, FileManager.default.fileExists(atPath: self.absenceDismissPath) else { return }
       self.dismissedForAbsence = true
@@ -145,6 +157,12 @@ final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     if let escapeInputMonitor {
       NSEvent.removeMonitor(escapeInputMonitor)
     }
+    if let absenceLocalActivityMonitor {
+      NSEvent.removeMonitor(absenceLocalActivityMonitor)
+    }
+    if let absenceGlobalActivityMonitor {
+      NSEvent.removeMonitor(absenceGlobalActivityMonitor)
+    }
     if let screenLockObserver {
       DistributedNotificationCenter.default().removeObserver(screenLockObserver)
     }
@@ -153,6 +171,12 @@ final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     window?.close()
     NSApp.terminate(nil)
+  }
+
+  private func dismissForActivity() {
+    guard absenceMode, !dismissedForAbsence else { return }
+    dismissedForAbsence = true
+    close()
   }
 
   @objc private func handleButton() {

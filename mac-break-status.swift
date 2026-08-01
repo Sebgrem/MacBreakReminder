@@ -105,16 +105,16 @@ final class StatusController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let form = NSStackView()
     form.orientation = .vertical
     form.alignment = .leading
-    form.distribution = .fill
+    form.distribution = .equalSpacing
     form.spacing = 10
     form.addArrangedSubview(row(label: configuration.text("TIMINGS_ACTIVE_LABEL"), description: configuration.text("TIMINGS_ACTIVE_DESCRIPTION"), field: activeField))
-    form.addArrangedSubview(row(label: configuration.text("TIMINGS_PAUSE_LABEL"), description: configuration.text("TIMINGS_PAUSE_DESCRIPTION"), field: pauseField))
     form.addArrangedSubview(row(label: configuration.text("TIMINGS_WALK_LABEL"), description: configuration.text("TIMINGS_WALK_DESCRIPTION"), field: walkField))
+    form.addArrangedSubview(row(label: configuration.text("TIMINGS_ABSENCE_LABEL"), description: configuration.text("TIMINGS_ABSENCE_DESCRIPTION"), field: absenceField))
+    form.addArrangedSubview(row(label: configuration.text("TIMINGS_PAUSE_LABEL"), description: configuration.text("TIMINGS_PAUSE_DESCRIPTION"), field: pauseField))
     form.addArrangedSubview(row(label: configuration.text("TIMINGS_WALK_RESUME_LABEL"), description: configuration.text("TIMINGS_WALK_RESUME_DESCRIPTION"), field: walkResumeField))
     form.addArrangedSubview(row(label: configuration.text("TIMINGS_RETRY_LABEL"), description: configuration.text("TIMINGS_RETRY_DESCRIPTION"), field: retryField))
     form.addArrangedSubview(row(label: configuration.text("TIMINGS_AUTO_RETRY_LABEL"), description: configuration.text("TIMINGS_AUTO_RETRY_DESCRIPTION"), field: timeoutRetryField))
-    form.addArrangedSubview(row(label: configuration.text("TIMINGS_ABSENCE_LABEL"), description: configuration.text("TIMINGS_ABSENCE_DESCRIPTION"), field: absenceField))
-    form.setFrameSize(NSSize(width: 440, height: 276))
+    form.setFrameSize(NSSize(width: 300, height: 276))
 
     let alert = NSAlert()
     alert.messageText = configuration.text("TIMINGS_DIALOG_TITLE")
@@ -177,10 +177,14 @@ final class StatusController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let labelField = NSTextField(labelWithString: label)
     labelField.toolTip = description
     labelField.widthAnchor.constraint(equalToConstant: 320).isActive = true
-    let row = NSStackView(views: [labelField, field])
+    let unitField = NSTextField(labelWithString: configuration.text("TIMINGS_UNIT_TEXT"))
+    unitField.toolTip = description
+    unitField.widthAnchor.constraint(equalToConstant: 36).isActive = true
+    let row = NSStackView(views: [labelField, field, unitField])
     row.orientation = .horizontal
     row.alignment = .centerY
     row.distribution = .fill
+    row.spacing = 6
     row.toolTip = description
     return row
   }
