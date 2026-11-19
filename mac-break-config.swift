@@ -49,6 +49,23 @@ struct MacBreakConfig {
     return NSColor(red: red, green: green, blue: blue, alpha: alpha)
   }
 
+  // timing.conf is read by both the Swift UI and zsh.
+  static func encodeText(_ value: String) -> String {
+    var encoded = "\""
+    for character in value {
+      switch character {
+      case "\\", "\"", "$", "`": encoded.append("\\")
+      default: break
+      }
+      switch character {
+      case "\n", "\r", "\r\n": encoded += "\\n"
+      case "\t": encoded += "\\t"
+      default: encoded.append(character)
+      }
+    }
+    return encoded + "\""
+  }
+
   static func replaceValues(at path: String, with replacements: [String: String]) throws {
     let contents = try String(contentsOfFile: path, encoding: .utf8)
     var replaced = Set<String>()

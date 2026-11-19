@@ -1,11 +1,11 @@
 import AppKit
 
 final class StatusController: NSObject, NSApplicationDelegate, NSMenuDelegate {
-  private let statePath = "/Users/seb.grem/Library/Application Support/MacBreakReminder/timing-state"
-  private let resetAllPath = "/Users/seb.grem/Library/Application Support/MacBreakReminder/reset-all"
-  private let restartBreakTimerPath = "/Users/seb.grem/Library/Application Support/MacBreakReminder/restart-break-timer"
-  private let breakTimerStatePath = "/Users/seb.grem/Library/Application Support/MacBreakReminder/break-timer-enabled"
-  private let configPath = "/Users/seb.grem/Library/Application Support/MacBreakReminder/timing.conf"
+  private let statePath = "\(FileManager.default.homeDirectoryForCurrentUser.path)/Library/Application Support/MacBreakReminder/timing-state"
+  private let resetAllPath = "\(FileManager.default.homeDirectoryForCurrentUser.path)/Library/Application Support/MacBreakReminder/reset-all"
+  private let restartBreakTimerPath = "\(FileManager.default.homeDirectoryForCurrentUser.path)/Library/Application Support/MacBreakReminder/restart-break-timer"
+  private let breakTimerStatePath = "\(FileManager.default.homeDirectoryForCurrentUser.path)/Library/Application Support/MacBreakReminder/break-timer-enabled"
+  private let configPath = "\(FileManager.default.homeDirectoryForCurrentUser.path)/Library/Application Support/MacBreakReminder/timing.conf"
   private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
   private let activityMenuItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
   private let globalDurationMenuItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
@@ -29,6 +29,27 @@ final class StatusController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     contextMenu.addItem(sessionStatusMenuItem)
     contextMenu.addItem(.separator())
     contextMenu.addItem(editTimingsMenuItem)
+    let editTextsItem = NSMenuItem(title: "Modifier les textes…", action: nil, keyEquivalent: "")
+    let textsMenu = NSMenu()
+    let editableTexts = [
+      ("Exercices", "ALERT_ACTIVITY_CHOICES"),
+      ("Titre de la fenêtre", "ALERT_WINDOW_TITLE"),
+      ("Invitation à bouger", "ALERT_TAKE_WALK_TEXT"),
+      ("Début de la pause", "ALERT_WALK_STARTED_TEXT"),
+      ("Décompte", "ALERT_KEEP_WALKING_TEXT"),
+      ("Décompte interrompu", "ALERT_PLEASE_WALK_TEXT"),
+      ("Fin de la pause", "ALERT_WALK_DONE_TEXT"),
+      ("Absence", "ALERT_DESK_ABSENCE_TEXT"),
+      ("Bouton de démarrage", "BUTTON_OK_TEXT"),
+    ]
+    for (title, key) in editableTexts {
+      let item = NSMenuItem(title: title, action: #selector(editText(_:)), keyEquivalent: "")
+      item.target = self
+      item.representedObject = key
+      textsMenu.addItem(item)
+    }
+    editTextsItem.submenu = textsMenu
+    contextMenu.addItem(editTextsItem)
     contextMenu.addItem(restartMenuItem)
     contextMenu.addItem(suspendResumeMenuItem)
     contextMenu.addItem(.separator())
@@ -88,6 +109,52 @@ final class StatusController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     } else {
       displayMode = (displayMode + 1) % 2
       updateLabel()
+    }
+  }
+
+  @objc private func editText(_ sender: NSMenuItem) {
+    guard let key = sender.representedObject as? String else { return }
+    NSApp.activate(ignoringOtherApps: true)
+
+    let isCatalog = key == "ALERT_ACTIVITY_CHOICES"
+    let current = configuration.text(key)
+    let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: 460, height: isCatalog ? 300 : 110))
+    scrollView.hasVerticalScroller = true
+    scrollView.borderType = .bezelBorder
+    let editor = NSTextView(frame: NSRect(origin: .zero, size: scrollView.contentSize))
+    editor.isRichText = false
+    editor.isAutomaticQuoteSubstitutionEnabled = false
+    editor.isAutomaticDashSubstitutionEnabled = false
+    editor.isVerticallyResizable = true
+    editor.autoresizingMask = [.width]
+    editor.textContainer?.widthTracksTextView = true
+    editor.font = .systemFont(ofSize: 14)
+    editor.string = isCatalog ? current.components(separatedBy: "|").joined(separator: "\n\n") : current
+    scrollView.documentView = editor
+
+    let dialog = NSAlert()
+    dialog.messageText = sender.title
+    dialog.informativeText = isCatalog
+      ? "Écris l’anglais puis le français à la ligne. Laisse une ligne vide entre deux exercices."
+      : "Utilise {activity} pour afficher l’exercice bilingue et {seconds} pour insérer la durée."
+    dialog.accessoryView = scrollView
+    dialog.window.initialFirstResponder = editor
+    dialog.addButton(withTitle: "Enregistrer")
+    dialog.addButton(withTitle: "Annuler")
+    guard dialog.runModal() == .alertFirstButtonReturn else { return }
+
+    let value = isCatalog
+      ? editor.string.components(separatedBy: "\n\n")
+          .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+          .filter { !$0.isEmpty }
+          .joined(separator: "|")
+      : editor.string
+    guard value != current else { return }
+    do {
+      try MacBreakConfig.replaceValues(at: configPath, with: [key: MacBreakConfig.encodeText(value)])
+    } catch {
+      let failure = NSAlert(error: error)
+      failure.runModal()
     }
   }
 

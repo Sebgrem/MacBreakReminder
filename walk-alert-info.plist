@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>com.mac.break-reminder.alert</string>
+  <key>CFBundleName</key>
+  <string>Walk</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Dictate how you feel during a Walk reminder. / Dicte ton ressenti pendant un rappel Walk.</string>
+  <key>NSSpeechRecognitionUsageDescription</key>
+  <string>Turn your speech into text. Apple may process the audio. / Transcris ta voix. Apple peut traiter l’audio.</string>
+</dict>
+</plist>

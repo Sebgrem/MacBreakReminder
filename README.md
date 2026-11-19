@@ -42,4 +42,12 @@ and status binaries, then restarts both macOS LaunchAgents.
 
 ## Privacy
 
-The reminder only reads aggregate keyboard/mouse idle time from macOS. It does not record keystrokes, mouse events or personal data.
+The timer uses aggregate keyboard and mouse idle time. Preset options in the break reminder are handled locally. With a typed description, **OK** sends it, along with the requested break duration, through the installed Codex client signed in with ChatGPT. A description dictated using Walk is also sent after roughly three seconds without a new transcription. A standalone “OK” or “go” starts a local break. Unclear or unrelated descriptions leave the timer stopped. Requests use your Codex allowance and the client runs in ephemeral mode.
+
+## Random mini-breaks
+
+Each reminder randomly selects one short activity from `ALERT_ACTIVITY_CHOICES` in `timing.conf` (separated by `|`). English appears above French, separated by a literal \n in each choice. The same activity remains visible during the countdown. The default 24 bilingual combinations pair a few squats, wall push-ups or gentle mobility movements with walking for the remaining countdown time. Each whole combination is intended to fit roughly 30 seconds at your own pace. Text templates can use `{activity}` and `{seconds}`. The countdown still pauses on keyboard or mouse activity.
+
+Select how you feel or enter a description directly in the break reminder. Use **OK** to submit typed text or start a local break with an empty field. Use **⌘D** to start dictation manually. When a suggestion is ready, the timer starts automatically and shows the exercise in English and French throughout the countdown.
+
+Automatic dictation uses Apple Speech and requests macOS microphone and speech recognition permissions on first use. Audio is processed on the Mac when supported by Apple for the selected language, and may otherwise be processed by Apple. Only the resulting text is sent to ChatGPT when a personalized break is requested.
