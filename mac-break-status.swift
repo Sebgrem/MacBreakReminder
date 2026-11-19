@@ -1,5 +1,9 @@
 import AppKit
 
+private final class TextSettingsDocument: NSView {
+  override var isFlipped: Bool { true }
+}
+
 final class StatusController: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private let statePath = "\(FileManager.default.homeDirectoryForCurrentUser.path)/Library/Application Support/MacBreakReminder/timing-state"
   private let resetAllPath = "\(FileManager.default.homeDirectoryForCurrentUser.path)/Library/Application Support/MacBreakReminder/reset-all"
@@ -29,27 +33,7 @@ final class StatusController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     contextMenu.addItem(sessionStatusMenuItem)
     contextMenu.addItem(.separator())
     contextMenu.addItem(editTimingsMenuItem)
-    let editTextsItem = NSMenuItem(title: "Modifier les textes…", action: nil, keyEquivalent: "")
-    let textsMenu = NSMenu()
-    let editableTexts = [
-      ("Exercices", "ALERT_ACTIVITY_CHOICES"),
-      ("Titre de la fenêtre", "ALERT_WINDOW_TITLE"),
-      ("Invitation à bouger", "ALERT_TAKE_WALK_TEXT"),
-      ("Début de la pause", "ALERT_WALK_STARTED_TEXT"),
-      ("Décompte", "ALERT_KEEP_WALKING_TEXT"),
-      ("Décompte interrompu", "ALERT_PLEASE_WALK_TEXT"),
-      ("Fin de la pause", "ALERT_WALK_DONE_TEXT"),
-      ("Absence", "ALERT_DESK_ABSENCE_TEXT"),
-      ("Bouton de démarrage", "BUTTON_OK_TEXT"),
-    ]
-    for (title, key) in editableTexts {
-      let item = NSMenuItem(title: title, action: #selector(editText(_:)), keyEquivalent: "")
-      item.target = self
-      item.representedObject = key
-      textsMenu.addItem(item)
-    }
-    editTextsItem.submenu = textsMenu
-    contextMenu.addItem(editTextsItem)
+    contextMenu.addItem(NSMenuItem(title: "Edit texts…", action: #selector(editTexts), keyEquivalent: ""))
     contextMenu.addItem(restartMenuItem)
     contextMenu.addItem(suspendResumeMenuItem)
     contextMenu.addItem(.separator())
@@ -112,49 +96,128 @@ final class StatusController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
   }
 
-  @objc private func editText(_ sender: NSMenuItem) {
-    guard let key = sender.representedObject as? String else { return }
+  @objc private func editTexts() {
     NSApp.activate(ignoringOtherApps: true)
+    let current = configuration
+    let catalogKey = "ALERT_ACTIVITY_CHOICES"
+    let mainTexts = [
+      (catalogKey, "Exercises"),
+      ("ALERT_WINDOW_TITLE", "Window title"),
+      ("ALERT_TAKE_WALK_TEXT", "Break invitation"),
+      ("ALERT_WALK_STARTED_TEXT", "Break start"),
+      ("ALERT_KEEP_WALKING_TEXT", "Countdown"),
+      ("ALERT_PLEASE_WALK_TEXT", "Countdown paused"),
+      ("ALERT_WALK_DONE_TEXT", "Break complete"),
+      ("ALERT_DESK_ABSENCE_TEXT", "Desk absence"),
+      ("BUTTON_OK_TEXT", "Start button"),
+    ]
+    let otherKeys = Set(current.encodedTextValues.keys)
+      .union(defaultsConfiguration.encodedTextValues.keys)
+      .subtracting(mainTexts.map { $0.0 })
+    let fields = mainTexts + otherKeys.sorted().map { key in
+      (key, key.replacingOccurrences(of: "_", with: " ").capitalized)
+    }
 
-    let isCatalog = key == "ALERT_ACTIVITY_CHOICES"
-    let current = configuration.text(key)
-    let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: 460, height: isCatalog ? 300 : 110))
-    scrollView.hasVerticalScroller = true
-    scrollView.borderType = .bezelBorder
-    let editor = NSTextView(frame: NSRect(origin: .zero, size: scrollView.contentSize))
-    editor.isRichText = false
-    editor.isAutomaticQuoteSubstitutionEnabled = false
-    editor.isAutomaticDashSubstitutionEnabled = false
-    editor.isVerticallyResizable = true
-    editor.autoresizingMask = [.width]
-    editor.textContainer?.widthTracksTextView = true
-    editor.font = .systemFont(ofSize: 14)
-    editor.string = isCatalog ? current.components(separatedBy: "|").joined(separator: "\n\n") : current
-    scrollView.documentView = editor
+    let visibleHeight = NSScreen.main?.visibleFrame.height ?? 720
+    let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 520, height: min(500, visibleHeight * 0.65)))
+    scroll.hasVerticalScroller = true
+    scroll.borderType = .bezelBorder
+    scroll.scrollerStyle = .legacy
+    let document = TextSettingsDocument()
+    let width = scroll.contentSize.width
+    var y: CGFloat = 12
+    var editors: [(key: String, initial: String, view: NSTextView)] = []
+    for (key, title) in fields {
+      let label = NSTextField(labelWithString: title)
+      label.font = .systemFont(ofSize: 13, weight: .semibold)
+      label.frame = NSRect(x: 12, y: y, width: width - 24, height: 18)
+      document.addSubview(label)
+      y += 22
+
+      let entryHeight: CGFloat = key == catalogKey ? 154 : 48
+      let entry = NSScrollView(frame: NSRect(x: 12, y: y, width: width - 24, height: entryHeight))
+      entry.borderType = .bezelBorder
+      entry.hasVerticalScroller = true
+      let editor = NSTextView(frame: NSRect(origin: .zero, size: entry.contentSize))
+      editor.isRichText = false
+      editor.isAutomaticQuoteSubstitutionEnabled = false
+      editor.isAutomaticDashSubstitutionEnabled = false
+      editor.isVerticallyResizable = true
+      editor.autoresizingMask = [.width]
+      editor.textContainer?.widthTracksTextView = true
+      editor.font = .systemFont(ofSize: 14)
+      editor.setAccessibilityLabel(title)
+      let value = current.text(key)
+      let initial = key == catalogKey ? value.components(separatedBy: "|").joined(separator: "\n\n") : value
+      editor.string = initial
+      entry.documentView = editor
+      document.addSubview(entry)
+      editors.append((key, initial, editor))
+      y += entryHeight + 14
+    }
+    document.frame = NSRect(x: 0, y: 0, width: width, height: y)
+    scroll.documentView = document
 
     let dialog = NSAlert()
-    dialog.messageText = sender.title
-    dialog.informativeText = isCatalog
-      ? "Écris l’anglais puis le français à la ligne. Laisse une ligne vide entre deux exercices."
-      : "Utilise {activity} pour afficher l’exercice bilingue et {seconds} pour insérer la durée."
-    dialog.accessoryView = scrollView
-    dialog.window.initialFirstResponder = editor
-    dialog.addButton(withTitle: "Enregistrer")
-    dialog.addButton(withTitle: "Annuler")
-    guard dialog.runModal() == .alertFirstButtonReturn else { return }
-
-    let value = isCatalog
-      ? editor.string.components(separatedBy: "\n\n")
-          .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-          .filter { !$0.isEmpty }
-          .joined(separator: "|")
-      : editor.string
-    guard value != current else { return }
+    dialog.messageText = "Edit texts"
+    dialog.informativeText = "For bilingual exercises, enter English first and French on the next line. Leave a blank line between exercises. {activity} inserts the exercise and {seconds} inserts the duration."
+    dialog.accessoryView = scroll
+    dialog.addButton(withTitle: "Save")
+    dialog.addButton(withTitle: "Cancel")
+    dialog.addButton(withTitle: "Reset All Texts…")
+    let response = dialog.runModal()
+    if response == .alertThirdButtonReturn {
+      resetAllTexts()
+      return
+    }
+    guard response == .alertFirstButtonReturn else { return }
+    var replacements: [String: String] = [:]
+    for (key, initial, editor) in editors where editor.string != initial {
+      let value = key == catalogKey
+        ? editor.string.components(separatedBy: "\n\n")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: "|")
+        : editor.string
+      replacements[key] = MacBreakConfig.encodeText(value)
+    }
+    guard !replacements.isEmpty else { return }
     do {
-      try MacBreakConfig.replaceValues(at: configPath, with: [key: MacBreakConfig.encodeText(value)])
+      try MacBreakConfig.replaceValues(at: configPath, with: replacements)
+      refreshConfiguredTexts()
     } catch {
-      let failure = NSAlert(error: error)
-      failure.runModal()
+      NSAlert(error: error).runModal()
+    }
+  }
+
+  private var defaultsConfiguration: MacBreakConfig {
+    let url = URL(fileURLWithPath: configPath)
+      .deletingLastPathComponent().appendingPathComponent("timing.defaults.conf")
+    return MacBreakConfig(path: url.path)
+  }
+
+  private func resetAllTexts() {
+    NSApp.activate(ignoringOtherApps: true)
+    let replacements = defaultsConfiguration.encodedTextValues
+    guard replacements["ALERT_ACTIVITY_CHOICES"] != nil, replacements["BUTTON_OK_TEXT"] != nil else {
+      let alert = NSAlert()
+      alert.messageText = "Default texts are unavailable."
+      alert.informativeText = "Reinstall Walk to restore its defaults file."
+      alert.runModal()
+      return
+    }
+
+    let alert = NSAlert()
+    alert.messageText = "Reset all texts?"
+    alert.informativeText = "Restore the original messages and exercise list."
+    alert.addButton(withTitle: "Reset Texts")
+    alert.addButton(withTitle: "Cancel")
+    guard alert.runModal() == .alertFirstButtonReturn else { return }
+    do {
+      try MacBreakConfig.replaceValues(at: configPath, with: replacements)
+      refreshConfiguredTexts()
+    } catch {
+      NSAlert(error: error).runModal()
     }
   }
 
@@ -189,7 +252,13 @@ final class StatusController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     alert.accessoryView = form
     alert.addButton(withTitle: configuration.text("BUTTON_SAVE_TEXT"))
     alert.addButton(withTitle: configuration.text("BUTTON_CANCEL_TEXT"))
-    guard alert.runModal() == .alertFirstButtonReturn else { return }
+    alert.addButton(withTitle: "Restore Default Timings")
+    let response = alert.runModal()
+    if response == .alertThirdButtonReturn {
+      restoreDefaultTimings()
+      return
+    }
+    guard response == .alertFirstButtonReturn else { return }
     guard let poll = Int(values.poll), let active = Int(activeField.stringValue), let pause = Int(pauseField.stringValue), let walk = Int(walkField.stringValue), let walkResume = Int(walkResumeField.stringValue), let retry = Int(retryField.stringValue), let timeoutRetry = Int(timeoutRetryField.stringValue), let absence = Int(absenceField.stringValue), poll > 0, active > 0, pause > 0, walk > 0, walkResume > 0, retry > 0, timeoutRetry > 0, absence > pause else {
       let error = NSAlert()
       error.messageText = configuration.text("TIMINGS_INVALID_TITLE")
@@ -201,6 +270,29 @@ final class StatusController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     let replacements = ["POLL_SECONDS": String(poll), "ACTIVE_TARGET_SECONDS": String(active), "NATURAL_PAUSE_SECONDS": String(pause), "WALK_DURATION_SECONDS": String(walk), "WALK_RESUME_IDLE_SECONDS": String(walkResume), "ALERT_RETRY_SECONDS": String(retry), "ALERT_TIMEOUT_RETRY_SECONDS": String(timeoutRetry), "DESK_ABSENCE_SECONDS": String(absence)]
     try? MacBreakConfig.replaceValues(at: configPath, with: replacements)
+  }
+
+  private func restoreDefaultTimings() {
+    let defaults = defaultsConfiguration
+    let keys = ["POLL_SECONDS", "ACTIVE_TARGET_SECONDS", "NATURAL_PAUSE_SECONDS",
+                "WALK_DURATION_SECONDS", "WALK_RESUME_IDLE_SECONDS", "ALERT_RETRY_SECONDS",
+                "ALERT_TIMEOUT_RETRY_SECONDS", "DESK_ABSENCE_SECONDS"]
+    var replacements: [String: String] = [:]
+    for key in keys {
+      guard let value = defaults.integer(key), value > 0 else {
+        let alert = NSAlert()
+        alert.messageText = "Default timings are unavailable."
+        alert.informativeText = "Reinstall Walk to restore its default timings file."
+        alert.runModal()
+        return
+      }
+      replacements[key] = String(value)
+    }
+    do {
+      try MacBreakConfig.replaceValues(at: configPath, with: replacements)
+    } catch {
+      NSAlert(error: error).runModal()
+    }
   }
 
   @objc private func toggleSuspendResume() {

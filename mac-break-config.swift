@@ -24,6 +24,13 @@ struct MacBreakConfig {
     values[key] ?? ""
   }
 
+  var encodedTextValues: [String: String] {
+    let suffixes = ["_TEXT", "_TITLE", "_DESCRIPTION", "_LABEL", "_ICON", "_PREFIX"]
+    return values.filter { key, _ in
+      key == "ALERT_ACTIVITY_CHOICES" || suffixes.contains { key.hasSuffix($0) }
+    }.mapValues(Self.encodeText)
+  }
+
   func integer(_ key: String) -> Int? {
     Int(text(key))
   }

@@ -122,7 +122,20 @@ final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
   private var voiceTask: SFSpeechRecognitionTask?
   private var voiceRecognizer: SFSpeechRecognizer?
   private var speechPermissionPending = false
-  private var feelingChoices: [(button: NSButton, exercise: String)] = []
+  private struct Preset: Codable {
+    let description: String
+    var summary: String
+    var exercises: [Int: String]
+    var uses: Int
+  }
+
+  private let presetHistoryURL = FileManager.default.homeDirectoryForCurrentUser
+    .appendingPathComponent("Library/Application Support/MacBreakReminder/walk-presets.json")
+  private lazy var presetHistory: [String: Preset] = {
+    guard let data = try? Data(contentsOf: presetHistoryURL) else { return [:] }
+    return (try? JSONDecoder().decode([String: Preset].self, from: data)) ?? [:]
+  }()
+  private var feelingChoices: [(button: NSButton, preset: Preset)] = []
   private var personalizationMonitor: Any?
   private var automaticDictation: Timer?
   private var microphoneIndicator: NSImageView?
@@ -441,15 +454,72 @@ final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     DispatchQueue.main.asyncAfter(deadline: .now() + 15, execute: task)
   }
 
-  private func makePersonalizationForm() -> NSStackView {
-    let options = [
-      ("Tired calves / Mollets lourds", "Take a few slow, easy steps, then keep walking at your own pace.\nFais quelques pas tranquilles, puis continue à marcher à ton rythme."),
-      ("Stiff shoulders / Épaules raides", "Gently roll your shoulders a few times, then take a short walk.\nFais quelques rotations douces des épaules, puis marche tranquillement."),
-      ("Need to move / Envie de bouger", "Take a few easy side steps, then walk at a relaxed pace.\nFais quelques pas de côté, puis marche tranquillement."),
+  private func makePresetChoices() -> NSStackView {
+    let defaults = [
+      Preset(description: "Mollets lourds", summary: "Tired calves\nMollets lourds", exercises: [0: "Take a few slow, easy steps, then keep walking at your own pace.\nFais quelques pas tranquilles, puis continue à marcher à ton rythme."], uses: 0),
+      Preset(description: "Épaules raides", summary: "Stiff shoulders\nÉpaules raides", exercises: [0: "Gently roll your shoulders a few times, then take a short walk.\nFais quelques rotations douces des épaules, puis marche tranquillement."], uses: 0),
+      Preset(description: "Envie de bouger", summary: "Need to move\nEnvie de bouger", exercises: [0: "Take a few easy side steps, then walk at a relaxed pace.\nFais quelques pas de côté, puis marche tranquillement."], uses: 0),
     ]
-    feelingChoices = options.map { title, exercise in
-      (NSButton(checkboxWithTitle: title, target: nil, action: nil), exercise)
+    let eligible = presetHistory.values.filter { $0.exercises[walkDuration] != nil || $0.exercises[0] != nil }
+    let ranked = eligible.sorted {
+      if $0.uses != $1.uses { return $0.uses > $1.uses }
+      return $0.description < $1.description
     }
+    let learnedKeys = Set(ranked.map { normalizedVoiceCommand($0.description) })
+    let options = ranked + defaults.filter { !learnedKeys.contains(normalizedVoiceCommand($0.description)) }
+    feelingChoices = zip(["A", "B", "C"], options.prefix(3)).map { letter, option in
+      let title = option.summary.components(separatedBy: "\n").joined(separator: " / ")
+      let button = NSButton(title: "\(letter). \(title)", target: self, action: #selector(startPresetBreak(_:)))
+      button.toolTip = option.description
+      button.lineBreakMode = .byTruncatingTail
+      button.isBordered = false
+      button.wantsLayer = true
+      button.layer?.cornerRadius = 8
+      button.layer?.backgroundColor = configuration.color("ALERT_BUTTON_BACKGROUND_COLOR", fallback: .systemGreen).cgColor
+      button.contentTintColor = configuration.color("ALERT_BUTTON_TEXT_COLOR", fallback: .white)
+      button.font = .systemFont(ofSize: 14, weight: .semibold)
+      button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+      button.heightAnchor.constraint(equalToConstant: 30).isActive = true
+      return (button, option)
+    }
+    let choices = NSStackView(views: feelingChoices.map { $0.button })
+    choices.orientation = .vertical
+    choices.alignment = .centerX
+    choices.spacing = 8
+    choices.translatesAutoresizingMaskIntoConstraints = false
+    for choice in feelingChoices {
+      choice.button.widthAnchor.constraint(equalTo: choices.widthAnchor).isActive = true
+    }
+    return choices
+  }
+
+  private func recordPresetUse(_ preset: Preset) {
+    let key = normalizedVoiceCommand(preset.description)
+    guard !key.isEmpty else { return }
+    var updated = presetHistory[key] ?? Preset(description: preset.description, summary: preset.summary, exercises: [:], uses: 0)
+    updated.summary = preset.summary
+    updated.exercises.merge(preset.exercises) { _, new in new }
+    updated.uses += 1
+    presetHistory[key] = updated
+    do {
+      try JSONEncoder().encode(presetHistory).write(to: presetHistoryURL, options: .atomic)
+      try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: presetHistoryURL.path)
+    } catch {
+      NSLog("Walk could not save preset history.")
+    }
+  }
+
+  @objc private func startPresetBreak(_ sender: NSButton) {
+    guard !walkStarted, suggestionProcess == nil,
+          let selected = feelingChoices.first(where: { $0.button === sender })?.preset,
+          let exercise = selected.exercises[walkDuration] ?? selected.exercises[0] else { return }
+    recordPresetUse(selected)
+    tailoredSummary = selected.summary
+    tailoredActivity = exercise
+    startWalk()
+  }
+
+  private func makePersonalizationForm() -> NSStackView {
     let question = NSTextField(wrappingLabelWithString: "")
     question.font = .systemFont(ofSize: 14, weight: .semibold)
     styleMessage("How do you feel?\nComment te sens-tu ?", in: question)
@@ -489,21 +559,17 @@ final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     inputRow.layer?.borderWidth = 1
     inputRow.layer?.cornerRadius = 5
 
-    let choices = NSStackView(views: feelingChoices.map { $0.button })
-    choices.orientation = .vertical
-    choices.alignment = .leading
-    choices.spacing = 12
-
     let startHint = NSTextField(wrappingLabelWithString: "")
     startHint.font = .systemFont(ofSize: 13, weight: .medium)
-    styleMessage("Say “OK” to start.\nDis « OK » pour démarrer.", in: startHint)
+    styleMessage("Say A, B or C to choose, or “OK” to start.\nDis A, B ou C pour choisir, ou « OK » pour démarrer.", in: startHint)
 
-    let form = NSStackView(views: [question, choices, inputRow, startHint])
+    let presets = makePresetChoices()
+    let form = NSStackView(views: [question, presets, inputRow, startHint])
     form.orientation = .vertical
     form.alignment = .centerX
     form.spacing = 16
-    form.setCustomSpacing(18, after: choices)
     form.translatesAutoresizingMaskIntoConstraints = false
+    presets.widthAnchor.constraint(equalTo: form.widthAnchor).isActive = true
     inputRow.widthAnchor.constraint(equalTo: form.widthAnchor).isActive = true
     return form
   }
@@ -726,13 +792,28 @@ final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     _ = startWalkVoiceCapture(in: input)
   }
 
-  private func isStartConfirmation(_ text: String) -> Bool {
+  private func normalizedVoiceCommand(_ text: String) -> String {
     let edges = CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters)
-    let words = text.trimmingCharacters(in: edges)
+    return text.trimmingCharacters(in: edges)
       .lowercased()
       .split(whereSeparator: { $0.isWhitespace })
       .joined(separator: " ")
-    return ["ok", "okay", "okey", "go", "let’s go", "let's go", "on y va", "c’est parti", "c'est parti", "vas-y"].contains(words)
+  }
+
+  private func isStartConfirmation(_ text: String) -> Bool {
+    return ["ok", "okay", "okey", "go", "let’s go", "let's go", "on y va", "c’est parti", "c'est parti", "vas-y"].contains(normalizedVoiceCommand(text))
+  }
+
+  private func spokenPreset(_ text: String) -> NSButton? {
+    let index: Int
+    switch normalizedVoiceCommand(text) {
+    case "a", "à", "ah": index = 0
+    case "b", "bé": index = 1
+    case "c", "cé": index = 2
+    default: return nil
+    }
+    guard feelingChoices.indices.contains(index) else { return nil }
+    return feelingChoices[index].button
   }
 
   func textDidChange(_ notification: Notification) {
@@ -743,7 +824,7 @@ final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
   private func handleFeelingTextChange(_ field: NSTextView, finalTranscript: Bool = false) {
     pendingVoiceAction?.cancel()
     let text = field.string.trimmingCharacters(in: .whitespacesAndNewlines)
-    let confirmation = isStartConfirmation(text)
+    let confirmation = isStartConfirmation(text) || spokenPreset(text) != nil
     guard !text.isEmpty, !walkStarted, suggestionProcess == nil,
           window?.isKeyWindow == true, walkDictationStarted else { return }
 
@@ -781,8 +862,12 @@ final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
       }
       pendingVoiceAction?.cancel()
     }
+    if let preset = spokenPreset(description) {
+      startPresetBreak(preset)
+      return
+    }
     if isStartConfirmation(description) {
-      startSelectedBreak()
+      startWalk()
       return
     }
     dismissalTask?.cancel()
@@ -825,8 +910,12 @@ final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
           if succeeded, lines.count == 4,
              lines.prefix(2).allSatisfy({ $0.count <= 65 }),
              lines.suffix(2).allSatisfy({ $0.count <= 140 }) {
-            self.tailoredSummary = lines.prefix(2).joined(separator: "\n")
-            self.tailoredActivity = lines.suffix(2).joined(separator: "\n")
+            let summary = lines.prefix(2).joined(separator: "\n")
+            let exercise = lines.suffix(2).joined(separator: "\n")
+            self.recordPresetUse(Preset(description: description, summary: summary,
+                                        exercises: [self.walkDuration: exercise], uses: 0))
+            self.tailoredSummary = summary
+            self.tailoredActivity = exercise
             self.startWalk()
           } else {
             if succeeded && answer.trimmingCharacters(in: .whitespacesAndNewlines) == "SKIP" {
@@ -903,20 +992,11 @@ final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
       let description = (feelingInput?.string ?? "")
         .trimmingCharacters(in: .whitespacesAndNewlines)
       if description.isEmpty {
-        startSelectedBreak()
+        startWalk()
       } else {
         submitFeeling(description)
       }
     }
-  }
-
-  private func startSelectedBreak() {
-    if let selected = feelingChoices.filter({ $0.button.state == .on }).randomElement() {
-      let acknowledgment = selected.button.title.replacingOccurrences(of: " / ", with: "\n")
-      tailoredSummary = acknowledgment
-      tailoredActivity = selected.exercise
-    }
-    startWalk()
   }
 
   private func startWalk() {

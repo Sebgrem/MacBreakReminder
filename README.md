@@ -10,6 +10,16 @@ A lightweight macOS break reminder that forces to walk and tracks a local work s
 - Desk-absence detection that resets the local session and excludes time away from global activity.
 - All timing values, visible texts and alert colors are configurable in `timing.conf`.
 
+## Install or update
+
+Run `./install.zsh` from the repository as your regular macOS user. Install Apple's Command Line Tools first if needed with `xcode-select --install`.
+
+Run the same command after updating the repository. It builds for the current Mac, retains your existing `timing.conf`, and installs or reloads both per-user LaunchAgents. If you have an Apple Development signing identity, the installer remembers the one used for the alert so future builds can retain macOS dictation permissions. Set `WALK_SIGNING_IDENTITY` to choose another identity. Run `./install.zsh --check` to build and validate the installer files without touching the installed application.
+
+A fresh install uses the repository defaults: 15 minutes before a reminder becomes eligible, 10 seconds of inactivity before it appears, and a 30-second break. Existing installations keep their own values.
+
+Local breaks work without ChatGPT. Personalized suggestions require the ChatGPT desktop app in `/Applications` and Codex signed in with ChatGPT.
+
 ## Configuration
 
 Edit `timing.conf` directly, or use the menu bar item:
@@ -17,7 +27,7 @@ Edit `timing.conf` directly, or use the menu bar item:
 1. Right-click the timer.
 2. Choose **Edit timings…**.
 3. Hover a row to read its description.
-4. Save the values in seconds.
+4. Save the values in seconds, or choose **Restore Default Timings** to reset durations and keep your texts and activity counters. **Reset all…** in the menu resets activity counters.
 
 Key settings include:
 
@@ -48,6 +58,6 @@ The timer uses aggregate keyboard and mouse idle time. Preset options in the bre
 
 Each reminder randomly selects one short activity from `ALERT_ACTIVITY_CHOICES` in `timing.conf` (separated by `|`). English appears above French, separated by a literal \n in each choice. The same activity remains visible during the countdown. The default 24 bilingual combinations pair a few squats, wall push-ups or gentle mobility movements with walking for the remaining countdown time. Each whole combination is intended to fit roughly 30 seconds at your own pace. Text templates can use `{activity}` and `{seconds}`. The countdown still pauses on keyboard or mouse activity.
 
-Select how you feel or enter a description directly in the break reminder. Use **OK** to submit typed text or start a local break with an empty field. Use **⌘D** to start dictation manually. When a suggestion is ready, the timer starts automatically and shows the exercise in English and French throughout the countdown.
+Click a preset or say its letter to start its break immediately. Walk ranks presets by successful descriptions and repeat selections. The history stays in the local application support folder. You can also enter a new description in the reminder. Use **OK** to submit typed text or start a local break with an empty field. Use **⌘D** to start dictation manually. When a suggestion is ready, the timer starts automatically and shows the exercise in English and French throughout the countdown.
 
 Automatic dictation uses Apple Speech and requests macOS microphone and speech recognition permissions on first use. Audio is processed on the Mac when supported by Apple for the selected language, and may otherwise be processed by Apple. Only the resulting text is sent to ChatGPT when a personalized break is requested.
