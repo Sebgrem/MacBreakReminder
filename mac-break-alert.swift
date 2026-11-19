@@ -118,6 +118,7 @@ final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
   private var dictationRetry: DispatchWorkItem?
   private var walkDictationStarted = false
   private var voiceEngine: AVAudioEngine?
+  private var speakerMutedByWalk: AudioObjectID?
   private var voiceTask: SFSpeechRecognitionTask?
   private var voiceRecognizer: SFSpeechRecognizer?
   private var speechPermissionPending = false
@@ -493,7 +494,11 @@ final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     choices.alignment = .leading
     choices.spacing = 12
 
-    let form = NSStackView(views: [question, choices, inputRow])
+    let startHint = NSTextField(wrappingLabelWithString: "")
+    startHint.font = .systemFont(ofSize: 13, weight: .medium)
+    styleMessage("Say “OK” to start.\nDis « OK » pour démarrer.", in: startHint)
+
+    let form = NSStackView(views: [question, choices, inputRow, startHint])
     form.orientation = .vertical
     form.alignment = .centerX
     form.spacing = 16
@@ -581,7 +586,54 @@ final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     stopWalkVoiceCapture()
   }
 
+  private func prepareSpeakerForDictation() -> Bool {
+    var output = AudioObjectPropertyAddress(
+      mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+      mScope: kAudioObjectPropertyScopeGlobal,
+      mElement: kAudioObjectPropertyElementMain
+    )
+    var device = AudioObjectID(kAudioObjectUnknown)
+    var size = UInt32(MemoryLayout<AudioObjectID>.size)
+    guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &output, 0, nil, &size, &device) == noErr else { return false }
+    guard device != kAudioObjectUnknown else { return true }
+    output.mSelector = kAudioDevicePropertyTransportType
+    var transport: UInt32 = 0
+    size = UInt32(MemoryLayout<UInt32>.size)
+    guard AudioObjectGetPropertyData(device, &output, 0, nil, &size, &transport) == noErr else { return false }
+    guard transport == kAudioDeviceTransportTypeBuiltIn else { return true }
+
+    var mute = AudioObjectPropertyAddress(
+      mSelector: kAudioDevicePropertyMute,
+      mScope: kAudioDevicePropertyScopeOutput,
+      mElement: kAudioObjectPropertyElementMain
+    )
+    var value: UInt32 = 0
+    guard AudioObjectGetPropertyData(device, &mute, 0, nil, &size, &value) == noErr else { return false }
+    if value != 0 { return true }
+    value = 1
+    guard AudioObjectSetPropertyData(device, &mute, 0, nil, size, &value) == noErr else { return false }
+    speakerMutedByWalk = device
+    return true
+  }
+
+  private func restoreSpeakerAfterDictation() {
+    guard let device = speakerMutedByWalk else { return }
+    speakerMutedByWalk = nil
+    var mute = AudioObjectPropertyAddress(
+      mSelector: kAudioDevicePropertyMute,
+      mScope: kAudioDevicePropertyScopeOutput,
+      mElement: kAudioObjectPropertyElementMain
+    )
+    var unmuted: UInt32 = 0
+    AudioObjectSetPropertyData(device, &mute, 0, nil, UInt32(MemoryLayout<UInt32>.size), &unmuted)
+  }
+
+  func applicationWillTerminate(_ notification: Notification) {
+    stopWalkVoiceCapture()
+  }
+
   private func stopWalkVoiceCapture() {
+    defer { restoreSpeakerAfterDictation() }
     guard let engine = voiceEngine else { return }
     voiceEngine = nil
     engine.stop()
@@ -629,12 +681,13 @@ final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     request.requiresOnDeviceRecognition = recognizer.supportsOnDeviceRecognition
     let node = engine.inputNode
     let format = node.outputFormat(forBus: 0)
-    guard format.channelCount > 0, format.sampleRate > 0 else { return false }
+    guard format.channelCount > 0, format.sampleRate > 0, prepareSpeakerForDictation() else { return false }
     node.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in request.append(buffer) }
     do {
       try engine.start()
     } catch {
       node.removeTap(onBus: 0)
+      restoreSpeakerAfterDictation()
       return false
     }
 
@@ -670,12 +723,7 @@ final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
       guard window.makeFirstResponder(input) else { return }
       input.setSelectedRange(NSRange(location: input.string.utf16.count, length: 0))
     }
-    if startWalkVoiceCapture(in: input) { return }
-    guard NSTextInputContext.current?.client as? NSTextView === input else { return }
-    let action = NSSelectorFromString("startDictation:")
-    let menuItem = NSApp.mainMenu?.item(withTitle: "Edit")?.submenu?.item(withTitle: "Start Dictation")
-    walkDictationStarted = NSApp.sendAction(action, to: NSApp, from: menuItem)
-
+    _ = startWalkVoiceCapture(in: input)
   }
 
   private func isStartConfirmation(_ text: String) -> Bool {
@@ -978,9 +1026,6 @@ struct MacBreakAlertApp {
     editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
     editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
     editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
-    editMenu.addItem(.separator())
-    let dictationItem = editMenu.addItem(withTitle: "Start Dictation", action: NSSelectorFromString("startDictation:"), keyEquivalent: "")
-    dictationItem.target = app
     editItem.title = "Edit"
     editItem.submenu = editMenu
     mainMenu.addItem(editItem)
