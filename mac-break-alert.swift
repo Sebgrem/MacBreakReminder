@@ -27,6 +27,31 @@ private final class CenteredFeelingView: NSTextView {
   }
 }
 
+// Secondary choice: a faint tint of the accent with an accent border, so the label keeps
+// the same contrast as the window's other bilingual text. The solid fill stays reserved for OK.
+private final class ChoiceButton: NSButton {
+  let label = NSTextField(wrappingLabelWithString: "")
+  var accentColor: NSColor = .systemGreen { didSet { needsDisplay = true } }
+
+  override var wantsUpdateLayer: Bool { true }
+
+  override var isHighlighted: Bool { didSet { needsDisplay = true } }
+
+  // The label covers the button; route clicks to the button itself.
+  override func hitTest(_ point: NSPoint) -> NSView? {
+    frame.contains(point) ? self : nil
+  }
+
+  override func updateLayer() {
+    effectiveAppearance.performAsCurrentDrawingAppearance {
+      layer?.cornerRadius = 10
+      layer?.borderWidth = 1.5
+      layer?.borderColor = accentColor.cgColor
+      layer?.backgroundColor = accentColor.withAlphaComponent(isHighlighted ? 0.24 : 0.1).cgColor
+    }
+  }
+}
+
 final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextViewDelegate {
   private let configuration = MacBreakConfig(path: "\(FileManager.default.homeDirectoryForCurrentUser.path)/Library/Application Support/MacBreakReminder/timing.conf")
   private let walkStartPath = "\(FileManager.default.homeDirectoryForCurrentUser.path)/Library/Application Support/MacBreakReminder/walk-started"
@@ -66,6 +91,7 @@ final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
   ) {
     guard let label, let font = label.font else { return }
     let normalColor = label.textColor ?? NSColor.labelColor
+    let frenchColor = configuration.color("ALERT_FRENCH_COLOR", fallback: .systemBlue)
     let lines = text.components(separatedBy: "\n")
     let styled = NSMutableAttributedString(string: "")
     for (index, line) in lines.enumerated() {
@@ -73,9 +99,6 @@ final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
       let isSummary = index < summaryLines
       let lineFont = isSummary ? NSFont.systemFont(ofSize: 16, weight: .medium) : font
       let englishColor = isSummary ? NSColor.secondaryLabelColor : normalColor
-      let frenchColor = englishColor == NSColor.labelColor
-        ? NSColor.secondaryLabelColor
-        : englishColor.blended(withFraction: 0.32, of: .secondaryLabelColor) ?? .secondaryLabelColor
       let paragraph = NSMutableParagraphStyle()
       paragraph.alignment = .center
       paragraph.lineBreakMode = .byWordWrapping
@@ -468,18 +491,31 @@ final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     let learnedKeys = Set(ranked.map { normalizedVoiceCommand($0.description) })
     let options = ranked + defaults.filter { !learnedKeys.contains(normalizedVoiceCommand($0.description)) }
     feelingChoices = zip(["A", "B", "C"], options.prefix(3)).map { letter, option in
-      let title = option.summary.components(separatedBy: "\n").joined(separator: " / ")
-      let button = NSButton(title: "\(letter). \(title)", target: self, action: #selector(startPresetBreak(_:)))
+      let parts = option.summary.components(separatedBy: "\n")
+      let english = "\(letter). \(parts[0])"
+      let french = parts.dropFirst().joined(separator: " ")
+      let button = ChoiceButton(title: "", target: self, action: #selector(startPresetBreak(_:)))
       button.toolTip = option.description
-      button.lineBreakMode = .byTruncatingTail
       button.isBordered = false
       button.wantsLayer = true
-      button.layer?.cornerRadius = 8
-      button.layer?.backgroundColor = configuration.color("ALERT_BUTTON_BACKGROUND_COLOR", fallback: .systemGreen).cgColor
-      button.contentTintColor = configuration.color("ALERT_BUTTON_TEXT_COLOR", fallback: .white)
-      button.font = .systemFont(ofSize: 14, weight: .semibold)
+      button.accentColor = configuration.color("ALERT_BUTTON_BACKGROUND_COLOR", fallback: .systemGreen)
+      button.setAccessibilityLabel(french.isEmpty ? english : "\(english) / \(french)")
       button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-      button.heightAnchor.constraint(equalToConstant: 30).isActive = true
+
+      // Same treatment as the other labels: English first, French in blue underneath.
+      let label = button.label
+      label.font = .systemFont(ofSize: 14, weight: .semibold)
+      label.textColor = configuration.color("ALERT_TEXT_COLOR", fallback: .labelColor)
+      label.translatesAutoresizingMaskIntoConstraints = false
+      label.setAccessibilityElement(false)
+      styleMessage(french.isEmpty ? english : "\(english)\n\(french)", in: label, pairSpacing: 0)
+      button.addSubview(label)
+      NSLayoutConstraint.activate([
+        label.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: 14),
+        label.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -14),
+        label.topAnchor.constraint(equalTo: button.topAnchor, constant: 8),
+        label.bottomAnchor.constraint(equalTo: button.bottomAnchor, constant: -8),
+      ])
       return (button, option)
     }
     let choices = NSStackView(views: feelingChoices.map { $0.button })
@@ -932,7 +968,7 @@ final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
       suggestionProcess = process
       button?.isEnabled = false
       personalizationForm?.isHidden = true
-      message?.stringValue = "Waiting for ChatGPT…"
+      styleMessage("Waiting for ChatGPT…\nEn attente de ChatGPT…", in: message)
       DispatchQueue.main.asyncAfter(deadline: .now() + 35) { [weak self] in
         guard self?.suggestionProcess === process, process.isRunning else { return }
         process.terminate()
@@ -944,7 +980,7 @@ final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
   }
 
   private func suggestionFailed() {
-    message?.stringValue = "ChatGPT is unavailable. You can try again or start the regular break."
+    styleMessage("ChatGPT is unavailable. You can try again or start the regular break.\nChatGPT est indisponible. Tu peux réessayer ou lancer la pause normale.", in: message)
     button?.isEnabled = true
     personalizationForm?.isHidden = false
   }
