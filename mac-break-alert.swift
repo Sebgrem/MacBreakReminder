@@ -64,6 +64,14 @@ final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
   private let absenceMode = CommandLine.arguments.contains("--absence")
   private let walkDuration = max(Int(CommandLine.arguments.dropFirst().first ?? "") ?? 90, 1)
   private let alertSession = CommandLine.arguments.dropFirst(2).first ?? ""
+  private let lastExerciseAt = TimeInterval(CommandLine.arguments.dropFirst(3).first ?? "") ?? 0
+  private let skipsUsed = Int(CommandLine.arguments.dropFirst(4).first ?? "") ?? 3
+  private var skipButton: NSButton?
+  private var skipEligibilityTimer: Timer?
+  private var canSkip: Bool {
+    let elapsed = Date().timeIntervalSince1970 - lastExerciseAt
+    return skipsUsed < 3 && elapsed >= 0 && elapsed < 1800
+  }
   // Pick once per alert so the exercise stays stable throughout the countdown.
   private lazy var activity: String = {
     let choices = configuration.text("ALERT_ACTIVITY_CHOICES")
@@ -289,6 +297,18 @@ final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     content.addSubview(countdown)
     content.addSubview(button)
     if !absenceMode {
+      let skip = NSButton(title: "Skip (\(max(0, 3 - skipsUsed)) left)", target: self, action: #selector(skipReminder))
+      skip.translatesAutoresizingMaskIntoConstraints = false
+      content.addSubview(skip)
+      NSLayoutConstraint.activate([
+        skip.leadingAnchor.constraint(equalTo: button.trailingAnchor, constant: 18),
+        skip.centerYAnchor.constraint(equalTo: button.centerYAnchor),
+      ])
+      skipButton = skip
+      updateSkipEligibility()
+      skipEligibilityTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+        self?.updateSkipEligibility()
+      }
       let notice = NSTextField(wrappingLabelWithString: "")
       notice.font = .systemFont(ofSize: 18, weight: .medium)
       notice.textColor = configuration.color("ALERT_PAUSED_COLOR", fallback: .systemRed)
@@ -344,6 +364,7 @@ final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     ])
     panel.contentView = content
     window = panel
+    updateSkipEligibility()
     self.message = message
     self.countdown = countdown
     self.button = button
@@ -413,7 +434,17 @@ final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
   }
 
   func windowShouldClose(_ sender: NSWindow) -> Bool {
-    absenceMode || !walkStarted
+    absenceMode || (!walkStarted && canSkip)
+  }
+
+  private func updateSkipEligibility() {
+    skipButton?.isHidden = walkStarted || !canSkip
+    window?.standardWindowButton(.closeButton)?.isEnabled = absenceMode || (!walkStarted && canSkip)
+  }
+
+  @objc private func skipReminder() {
+    guard !walkStarted && canSkip else { updateSkipEligibility(); return }
+    close()
   }
 
   func windowWillClose(_ notification: Notification) {
@@ -429,6 +460,7 @@ final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     pendingVoiceAction?.cancel()
     automaticDictation?.invalidate()
     microphoneStatusTimer?.invalidate()
+    skipEligibilityTimer?.invalidate()
     if let suggestionProcess, suggestionProcess.isRunning { suggestionProcess.terminate() }
     suggestionProcess = nil
     walkStateTimer?.invalidate()
@@ -1044,6 +1076,7 @@ final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     writeSignal(to: walkStartPath)
     dismissalTask?.cancel()
     walkStarted = true
+    skipButton?.isHidden = true
     button?.isHidden = true
     personalizationForm?.isHidden = true
     if let personalizationMonitor {

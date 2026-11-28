@@ -49,6 +49,7 @@ and status binaries, then restarts both macOS LaunchAgents.
 - Left-click the menu bar timer to switch between remaining time and global activity; right-click it for session, activity and global details.
 - Right-click it to edit timings, suspend/resume or restart the break timer while keeping activity statistics, or reset everything.
 - The initial **Take a walk** reminder automatically closes and returns after its configured retry delay if unanswered.
+- Use **Skip** or close the reminder to postpone it up to three times after a completed exercise, and only while less than 30 minutes have elapsed since that exercise. A completed exercise resets the allowance. On a fresh installation, the 30-minute period starts when Walk first runs.
 
 ## Privacy
 

@@ -16,6 +16,7 @@ readonly ALERT_SESSION_PATH="${0:A:h}/alert-session"
 readonly RESET_ALL_PATH="${0:A:h}/reset-all"
 readonly BREAK_TIMER_STATE_PATH="${0:A:h}/break-timer-enabled"
 readonly RESTART_BREAK_TIMER_PATH="${0:A:h}/restart-break-timer"
+readonly SKIP_STATE_PATH="${0:A:h}/skip-state"
 
 integer active_seconds=0
 integer seated_seconds=0
@@ -35,6 +36,23 @@ integer alert_retry_at=0
 integer break_timer_was_enabled=1
 typeset current_alert_session=""
 integer previous_tick=$(date +%s)
+integer last_exercise_at=$previous_tick
+integer skip_count=0
+
+load_skip_state() {
+  [[ -r "$SKIP_STATE_PATH" ]] || { write_skip_state; return; }
+  read last_exercise_at skip_count < "$SKIP_STATE_PATH"
+  if [[ "$last_exercise_at" != <-> || "$skip_count" != <-> ]]; then
+    last_exercise_at=$previous_tick
+    skip_count=0
+    write_skip_state
+  fi
+}
+
+write_skip_state() {
+  local temporary_state="${SKIP_STATE_PATH}.tmp"
+  print -r -- "$last_exercise_at $skip_count" > "$temporary_state" && mv "$temporary_state" "$SKIP_STATE_PATH"
+}
 
 idle_milliseconds() {
   local idle_nanoseconds
@@ -56,7 +74,7 @@ send_reminder() {
   rm -f "$ALERT_ABSENCE_DISMISS_PATH"
   current_alert_session=$(uuidgen)
   print -r -- "$current_alert_session" > "$ALERT_SESSION_PATH"
-  "$ALERT_APP" "$WALK_DURATION_SECONDS" "$current_alert_session" >/dev/null 2>&1 &
+  "$ALERT_APP" "$WALK_DURATION_SECONDS" "$current_alert_session" "$last_exercise_at" "$skip_count" >/dev/null 2>&1 &
 }
 
 load_alert_session() {
@@ -156,6 +174,7 @@ load_global_state
 load_session_state
 load_absence_state
 load_alert_session
+load_skip_state
 touch "$BREAK_TIMER_STATE_PATH"
 
 while true; do
@@ -194,7 +213,13 @@ while true; do
 
   if (( break_timer_enabled == 1 )) && consume_alert_signal "$WALK_CANCEL_PATH"; then
     reminder_sent=0
-    alert_retry_at=$((now + ALERT_RETRY_SECONDS))
+    if (( skip_count < 3 && now >= last_exercise_at && now - last_exercise_at < 1800 )); then
+      (( skip_count += 1 ))
+      write_skip_state
+      alert_retry_at=$((now + ALERT_RETRY_SECONDS))
+    else
+      alert_retry_at=$now
+    fi
     clear_alert_session
   fi
 
@@ -205,6 +230,11 @@ while true; do
   fi
 
   if (( break_timer_enabled == 1 )) && consume_alert_signal "$WALK_FINISH_PATH"; then
+    if (( walking_complete == 1 )); then
+      last_exercise_at=$now
+      skip_count=0
+      write_skip_state
+    fi
     seated_seconds=0
     active_seconds=0
     walking_active=0
