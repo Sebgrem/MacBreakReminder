@@ -216,7 +216,12 @@ while true; do
     if (( skip_count < 3 && now >= last_exercise_at && now - last_exercise_at < 1800 )); then
       (( skip_count += 1 ))
       write_skip_state
-      alert_retry_at=$((now + ALERT_RETRY_SECONDS))
+      seated_seconds=0
+      active_seconds=0
+      waiting_for_work=1
+      previous_tick=$now
+      session_reset=1
+      alert_retry_at=0
     else
       alert_retry_at=$now
     fi
@@ -253,6 +258,8 @@ while true; do
 
   if [[ -f "$RESET_ALL_PATH" ]]; then
     rm -f "$RESET_ALL_PATH"
+    skip_count=0
+    write_skip_state
     seated_seconds=0
     active_seconds=0
     global_seconds=0
