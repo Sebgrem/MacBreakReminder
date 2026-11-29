@@ -296,6 +296,15 @@ final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     content.addSubview(message)
     content.addSubview(countdown)
     content.addSubview(button)
+    let version = NSTextField(labelWithString: "v\(WalkVersion.current)")
+    version.font = .systemFont(ofSize: 11)
+    version.textColor = .secondaryLabelColor
+    version.translatesAutoresizingMaskIntoConstraints = false
+    content.addSubview(version)
+    NSLayoutConstraint.activate([
+      version.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -16),
+      version.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12),
+    ])
     if !absenceMode {
       let skip = NSButton(title: "Skip (\(max(0, 3 - skipsUsed)) left)", target: self, action: #selector(skipReminder))
       skip.translatesAutoresizingMaskIntoConstraints = false
@@ -1167,7 +1176,7 @@ struct MacBreakAlertApp {
     app.delegate = controller
     let mainMenu = NSMenu()
     let appItem = NSMenuItem()
-    appItem.submenu = NSMenu(title: "Walk")
+    appItem.submenu = NSMenu(title: "Mac Break")
     mainMenu.addItem(appItem)
     let editItem = NSMenuItem()
     let editMenu = NSMenu(title: "Edit")

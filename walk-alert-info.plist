@@ -5,9 +5,9 @@
   <key>CFBundleIdentifier</key>
   <string>com.mac.break-reminder.alert</string>
   <key>CFBundleName</key>
-  <string>Walk</string>
+  <string>Mac Break</string>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Dictate how you feel during a Walk reminder. / Dicte ton ressenti pendant un rappel Walk.</string>
+  <string>Dictate how you feel during a Mac Break reminder. / Dicte ton ressenti pendant un rappel Mac Break.</string>
   <key>NSSpeechRecognitionUsageDescription</key>
   <string>Turn your speech into text. Apple may process the audio. / Transcris ta voix. Apple peut traiter l’audio.</string>
 </dict>

@@ -21,7 +21,7 @@ if ! xcode-select -p >/dev/null 2>&1; then
   exit 1
 fi
 if [[ ${1:-} != --check ]] && ! launchctl print "$USER_DOMAIN" >/dev/null 2>&1; then
-  print -u2 "Sign in to the macOS desktop before installing Walk."
+  print -u2 "Sign in to the macOS desktop before installing Mac Break."
   exit 1
 fi
 
@@ -69,7 +69,7 @@ make_agent "$agents[1]" mac-break-reminder.zsh
 make_agent "$agents[2]" mac-break-status-runner.zsh
 
 if [[ ${1:-} == --check ]]; then
-  print "Build and LaunchAgent checks passed. Walk was not installed."
+  print "Build and LaunchAgent checks passed. Mac Break was not installed."
   exit 0
 fi
 
@@ -102,4 +102,4 @@ for label in "${agents[@]}"; do
   launchctl print "$USER_DOMAIN/$label" >/dev/null
 done
 
-print "Walk is installed and running. Your existing settings were preserved."
+print "Mac Break is installed and running. Your existing settings were preserved."

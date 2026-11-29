@@ -7,7 +7,7 @@ A lightweight macOS break reminder that forces to walk and tracks a local work s
 - Menu bar timer with session target and global activity views.
 - Walk reminder after a configurable active-session target.
 - Full-screen walking timer that pauses when new keyboard or mouse activity is detected.
-- Desk-absence detection that resets the local session and excludes time away from global activity.
+- Desk-absence detection that excludes time away from global activity and preserves any reminder already due until you return.
 - All timing values, visible texts and alert colors are configurable in `timing.conf`.
 
 ## Install or update
@@ -49,6 +49,7 @@ and status binaries, then restarts both macOS LaunchAgents.
 - Left-click the menu bar timer to switch between remaining time and global activity; right-click it for session, activity and global details.
 - Right-click it to edit timings, suspend/resume or restart the break timer while keeping activity statistics, or reset everything.
 - The initial **Take a walk** reminder automatically closes and returns after its configured retry delay if unanswered.
+- The installed version appears in the bottom-right corner of the reminder window.
 - Use **Skip** or close the reminder to restart the configured session period before the next reminder. This is allowed up to three times after a completed exercise, and only while less than 30 minutes have elapsed since that exercise. A completed exercise resets the allowance. On a fresh installation, the 30-minute period starts when Walk first runs.
 - **Reset all…** also resets the skip count; restarting the break timer preserves it. The time since the last completed exercise is preserved in both cases.
 

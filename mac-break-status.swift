@@ -38,6 +38,10 @@ final class StatusController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     contextMenu.addItem(suspendResumeMenuItem)
     contextMenu.addItem(.separator())
     contextMenu.addItem(resetAllMenuItem)
+    contextMenu.addItem(.separator())
+    let versionItem = NSMenuItem(title: "Mac Break v\(WalkVersion.current)", action: nil, keyEquivalent: "")
+    versionItem.isEnabled = false
+    contextMenu.addItem(versionItem)
     contextMenu.autoenablesItems = false
     contextMenu.items.forEach { $0.target = self }
     contextMenu.delegate = self
@@ -202,7 +206,7 @@ final class StatusController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     guard replacements["ALERT_ACTIVITY_CHOICES"] != nil, replacements["BUTTON_OK_TEXT"] != nil else {
       let alert = NSAlert()
       alert.messageText = "Default texts are unavailable."
-      alert.informativeText = "Reinstall Walk to restore its defaults file."
+      alert.informativeText = "Reinstall Mac Break to restore its defaults file."
       alert.runModal()
       return
     }
@@ -282,7 +286,7 @@ final class StatusController: NSObject, NSApplicationDelegate, NSMenuDelegate {
       guard let value = defaults.integer(key), value > 0 else {
         let alert = NSAlert()
         alert.messageText = "Default timings are unavailable."
-        alert.informativeText = "Reinstall Walk to restore its default timings file."
+        alert.informativeText = "Reinstall Mac Break to restore its default timings file."
         alert.runModal()
         return
       }

@@ -308,8 +308,11 @@ while true; do
 
   if (( idle >= DESK_ABSENCE_SECONDS )); then
     if (( desk_absent == 0 )); then
-      seated_seconds=0
-      active_seconds=0
+      # An unanswered reminder remains due until an exercise or an explicit skip.
+      if (( break_timer_enabled == 0 || seated_seconds < ACTIVE_TARGET_SECONDS )); then
+        seated_seconds=0
+        active_seconds=0
+      fi
       waiting_for_work=1
       (( break_timer_enabled == 1 )) && notify_desk_absence
       if (( reminder_sent == 1 || walking_active == 1 )); then
@@ -339,6 +342,9 @@ while true; do
     desk_absent=0
     waiting_for_work=1
     previous_tick=$now
+    if (( break_timer_enabled == 1 && seated_seconds >= ACTIVE_TARGET_SECONDS )); then
+      alert_retry_at=$now
+    fi
   fi
 
   if (( walking_active == 1 )); then
@@ -390,7 +396,7 @@ while true; do
     fi
   fi
 
-  if (( break_timer_enabled == 1 && seated_seconds >= ACTIVE_TARGET_SECONDS && reminder_sent == 0 && (( alert_retry_at == 0 && idle >= NATURAL_PAUSE_SECONDS ) || (alert_retry_at > 0 && now >= alert_retry_at) ) )); then
+  if (( break_timer_enabled == 1 && desk_absent == 0 && seated_seconds >= ACTIVE_TARGET_SECONDS && reminder_sent == 0 && (( alert_retry_at == 0 && idle >= NATURAL_PAUSE_SECONDS ) || (alert_retry_at > 0 && now >= alert_retry_at) ) )); then
     send_reminder
     reminder_sent=1
     alert_retry_at=0
