@@ -387,6 +387,14 @@ final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
       presentWhenMicrophoneIsQuiet()
       return
     }
+    // Start the microphone before showing the panel, but only after checking
+    // that another app is not using it. Permission prompts stay in the
+    // existing visible-window flow.
+    if !absenceMode, let feelingInput,
+       AVCaptureDevice.authorizationStatus(for: .audio) == .authorized,
+       SFSpeechRecognizer.authorizationStatus() == .authorized {
+      _ = startWalkVoiceCapture(in: feelingInput)
+    }
     panel.orderFrontRegardless()
     NSApp.activate(ignoringOtherApps: true)
     panel.makeKeyAndOrderFront(nil)
@@ -418,8 +426,10 @@ final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
           return event
         }
       }
-      scheduleDismissal()
-      scheduleAutomaticDictation()
+      if voiceEngine == nil {
+        scheduleDismissal()
+        scheduleAutomaticDictation()
+      }
       updateMicrophoneIndicator()
       microphoneStatusTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { [weak self] _ in
         self?.updateMicrophoneIndicator()
