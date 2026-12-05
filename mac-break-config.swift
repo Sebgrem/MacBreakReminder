@@ -1,7 +1,7 @@
 import AppKit
 
 enum WalkVersion {
-  static let current = "1.4"
+  static let current = "1.5"
 }
 
 struct MacBreakConfig {

@@ -1006,9 +1006,9 @@ final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
             self.startWalk()
           } else {
             if succeeded && answer.trimmingCharacters(in: .whitespacesAndNewlines) == "SKIP" {
-              self.showRejectedFeeling(description, retryDictation: retryDictation)
+              self.showRejectedFeeling(retryDictation: retryDictation)
             } else {
-              self.suggestionFailed()
+              self.suggestionFailed(retryDictation: retryDictation)
             }
           }
         }
@@ -1026,40 +1026,34 @@ final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
       }
     } catch {
       try? FileManager.default.removeItem(at: directory)
-      suggestionFailed()
+      suggestionFailed(retryDictation: retryDictation)
     }
   }
 
-  private func suggestionFailed() {
+  private func suggestionFailed(retryDictation: Bool) {
     styleMessage("ChatGPT is unavailable. You can try again or start the regular break.\nChatGPT est indisponible. Tu peux réessayer ou lancer la pause normale.", in: message)
-    button?.isEnabled = true
-    personalizationForm?.isHidden = false
+    clearFeelingInput(retryDictation: retryDictation)
   }
 
-  private func showRejectedFeeling(_ description: String, retryDictation: Bool) {
+  private func showRejectedFeeling(retryDictation: Bool) {
     styleMessage("I couldn’t use that for a break. Try again.\nJe n’ai pas pu proposer de pause. Réessaie.", in: message)
+    clearFeelingInput(retryDictation: retryDictation)
+  }
+
+  // A phrase ChatGPT could not use is cleared, so OK starts the regular break or a new phrase can be given.
+  private func clearFeelingInput(retryDictation: Bool) {
     button?.isEnabled = true
     personalizationForm?.isHidden = false
     guard let field = feelingInput else { return }
-    let currentText = field.string
-    guard currentText.trimmingCharacters(in: .whitespacesAndNewlines) == description else {
-      button?.isEnabled = true
-      return
-    }
-    field.string = description
-    // Only clear a rejected transcript automatically when it came from dictation.
+    field.string = ""
     guard retryDictation else {
       window?.makeFirstResponder(field)
-      field.selectAll(nil)
       return
     }
-    let retry = DispatchWorkItem { [weak self, weak field] in
-      guard let self, let field, self.window?.isKeyWindow == true, !self.walkStarted,
+    let retry = DispatchWorkItem { [weak self] in
+      guard let self, self.window?.isKeyWindow == true, !self.walkStarted,
             self.suggestionProcess == nil,
-            field.string == description else { return }
-      field.string = ""
-      self.styleMessage(self.activityText("ALERT_TAKE_WALK_TEXT"), in: self.message)
-      self.button?.isEnabled = true
+            self.feelingInput?.string.isEmpty == true else { return }
       if Self.microphoneIsActive() == false {
         self.dictateFeeling()
       } else {

@@ -175,6 +175,11 @@ load_session_state
 load_absence_state
 load_alert_session
 load_skip_state
+# Count the time since the last saved state (script restart, Mac asleep) as possible desk absence.
+if [[ -f "$STATE_PATH" ]]; then
+  saved_at=$(stat -f %m "$STATE_PATH" 2>/dev/null)
+  [[ "$saved_at" == <-> ]] && (( saved_at < previous_tick )) && previous_tick=$saved_at
+fi
 touch "$BREAK_TIMER_STATE_PATH"
 
 while true; do
@@ -185,6 +190,7 @@ while true; do
 
   integer now=$(date +%s)
   integer elapsed=$((now - previous_tick))
+  integer tick_gap=$elapsed
   previous_tick=$now
   (( elapsed != POLL_SECONDS )) && elapsed=$POLL_SECONDS
   integer session_reset=0
@@ -305,6 +311,12 @@ while true; do
   integer idle=$((idle_milliseconds / 1000))
   integer absence_seconds=$((idle - NATURAL_PAUSE_SECONDS))
   (( absence_seconds < 0 )) && absence_seconds=0
+  # Waking from sleep resets the HID idle time: a long gap between ticks is an absence too.
+  integer gap_absence=0
+  if (( tick_gap >= DESK_ABSENCE_SECONDS && idle < tick_gap )); then
+    gap_absence=1
+    idle=$tick_gap
+  fi
 
   if (( idle >= DESK_ABSENCE_SECONDS )); then
     if (( desk_absent == 0 )); then
@@ -314,7 +326,7 @@ while true; do
         active_seconds=0
       fi
       waiting_for_work=1
-      (( break_timer_enabled == 1 )) && notify_desk_absence
+      (( break_timer_enabled == 1 && gap_absence == 0 )) && notify_desk_absence
       if (( reminder_sent == 1 || walking_active == 1 )); then
         print -n -- '' > "$ALERT_ABSENCE_DISMISS_PATH"
         reminder_sent=0
