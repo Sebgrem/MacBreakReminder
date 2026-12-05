@@ -11,12 +11,16 @@ readonly INSTALL_DIR="$HOME/Library/Application Support/MacBreakReminder"
 readonly AGENT_DIR="$HOME/Library/LaunchAgents"
 readonly USER_DOMAIN="gui/$(id -u)"
 readonly SIGNING_PREFERENCE="$INSTALL_DIR/walk-signing-identity"
+# A release archive (see build-release.zsh) ships ready-made binaries: no developer tools needed.
+readonly PREBUILT_DIR="$SOURCE_DIR/prebuilt"
+integer prebuilt=0
+[[ -x "$PREBUILT_DIR/mac-break-alert" && -x "$PREBUILT_DIR/mac-break-status" ]] && prebuilt=1
 
 if [[ "$(uname -s)" != Darwin ]] || (( EUID == 0 )); then
   print -u2 "Run this as your normal macOS user, without sudo."
   exit 1
 fi
-if ! xcode-select -p >/dev/null 2>&1; then
+if (( prebuilt == 0 )) && ! xcode-select -p >/dev/null 2>&1; then
   print -u2 "Install the Apple Command Line Tools with xcode-select --install, then try again."
   exit 1
 fi
@@ -36,14 +40,18 @@ if [[ -z "$signing_identity" ]]; then
   signing_identity=$(security find-identity -v -p codesigning | awk '/"Apple Development:/ && !seen++ { print $2 }')
 fi
 
-swiftc -framework AppKit -framework Speech -framework AVFoundation \
-  -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$SOURCE_DIR/walk-alert-info.plist" \
-  "$SOURCE_DIR/mac-break-config.swift" "$SOURCE_DIR/mac-break-alert.swift" -o "$stage/mac-break-alert"
-swiftc -framework AppKit "$SOURCE_DIR/mac-break-config.swift" "$SOURCE_DIR/mac-break-status.swift" -o "$stage/mac-break-status"
+if (( prebuilt == 1 )); then
+  cp "$PREBUILT_DIR/mac-break-alert" "$PREBUILT_DIR/mac-break-status" "$stage/"
+else
+  swiftc -framework AppKit -framework Speech -framework AVFoundation \
+    -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$SOURCE_DIR/walk-alert-info.plist" \
+    "$SOURCE_DIR/mac-break-config.swift" "$SOURCE_DIR/mac-break-alert.swift" -o "$stage/mac-break-alert"
+  swiftc -framework AppKit "$SOURCE_DIR/mac-break-config.swift" "$SOURCE_DIR/mac-break-status.swift" -o "$stage/mac-break-status"
+fi
 if [[ -n "$signing_identity" ]]; then
   codesign --force --sign "$signing_identity" --identifier com.mac.break-reminder.alert "$stage/mac-break-alert"
   codesign --verify --strict "$stage/mac-break-alert"
-else
+elif (( prebuilt == 0 )); then
   print "No development signing identity found. macOS may request dictation permissions again after updates."
 fi
 zsh -n "$SOURCE_DIR/timing.conf"

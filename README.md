@@ -10,7 +10,17 @@ A lightweight macOS break reminder that forces to walk and tracks a local work s
 - Desk-absence detection that excludes time away from global activity and preserves any reminder already due until you return.
 - All timing values, visible texts and alert colors are configurable in `timing.conf`.
 
-## Install or update
+## Quick install
+
+Open Terminal, paste this line and press Return:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Sebgrem/MacBreakReminder/main/get.zsh | zsh
+```
+
+It downloads the latest release, ready to run on Apple Silicon and Intel Macs with macOS 13 or later, without developer tools. Run the same line again to update; your settings are kept. On the first reminder, macOS asks for microphone and speech recognition access, used only for dictation.
+
+## Install or update from source
 
 Run `./install.zsh` from the repository as your regular macOS user. Install Apple's Command Line Tools first if needed with `xcode-select --install`.
 
@@ -19,6 +29,10 @@ Run the same command after updating the repository. It builds for the current Ma
 A fresh install uses the repository defaults: 15 minutes before a reminder becomes eligible, 10 seconds of inactivity before it appears, and a 30-second break. Existing installations keep their own values.
 
 Local breaks work without ChatGPT. Personalized suggestions require the ChatGPT desktop app in `/Applications` and Codex signed in with ChatGPT.
+
+### Publish a release
+
+Run `./build-release.zsh` to build `dist/MacBreak.tar.gz` with universal binaries, then attach that file to a new GitHub release named after `WalkVersion.current` (for example `gh release create v1.6 dist/MacBreak.tar.gz`). The quick install always takes the latest release.
 
 ## Configuration
 
