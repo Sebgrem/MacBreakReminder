@@ -9,6 +9,8 @@ fi
 readonly SOURCE_DIR="${0:A:h}"
 readonly INSTALL_DIR="$HOME/Library/Application Support/MacBreakReminder"
 readonly AGENT_DIR="$HOME/Library/LaunchAgents"
+readonly DESKTOP_LAUNCHER="$HOME/Desktop/Mac Break.app"
+readonly LAUNCHER_ID="com.mac.break-reminder.launcher"
 readonly USER_DOMAIN="gui/$(id -u)"
 readonly SIGNING_PREFERENCE="$INSTALL_DIR/walk-signing-identity"
 # A release archive (see build-release.zsh) ships ready-made binaries: no developer tools needed.
@@ -76,10 +78,42 @@ agents=(com.mac.break-reminder com.mac.break-status)
 make_agent "$agents[1]" mac-break-reminder.zsh
 make_agent "$agents[2]" mac-break-status-runner.zsh
 
+launcher="$stage/Mac Break.app"
+/usr/bin/osacompile -o "$launcher" <<'APPLESCRIPT'
+on run
+  set userDomain to "gui/" & (do shell script "/usr/bin/id -u")
+  set agentFolder to (POSIX path of (path to home folder)) & "Library/LaunchAgents/"
+  repeat with jobLabel in {"com.mac.break-reminder", "com.mac.break-status"}
+    set serviceTarget to quoted form of (userDomain & "/" & jobLabel)
+    set agentPlist to quoted form of (agentFolder & jobLabel & ".plist")
+    try
+      do shell script "/bin/launchctl print " & serviceTarget & " >/dev/null 2>&1 || /bin/launchctl bootstrap " & quoted form of userDomain & " " & agentPlist & " || /bin/launchctl print " & serviceTarget & " >/dev/null"
+    on error errorMessage
+      display alert "Mac Break couldn’t start." message errorMessage
+      return
+    end try
+  end repeat
+end run
+APPLESCRIPT
+launcher_plist="$launcher/Contents/Info.plist"
+plutil -replace CFBundleIdentifier -string "$LAUNCHER_ID" "$launcher_plist"
+plutil -replace LSUIElement -bool YES "$launcher_plist"
+codesign --force --sign - "$launcher"
+codesign --verify --strict "$launcher"
+
 if [[ ${1:-} == --check ]]; then
-  print "Build and LaunchAgent checks passed. Mac Break was not installed."
+  print "Build, LaunchAgent and desktop launcher checks passed. Mac Break was not installed."
   exit 0
 fi
+
+if [[ -e "$DESKTOP_LAUNCHER" || -L "$DESKTOP_LAUNCHER" ]]; then
+  existing_id=$(plutil -extract CFBundleIdentifier raw "$DESKTOP_LAUNCHER/Contents/Info.plist" 2>/dev/null) || existing_id=""
+  if [[ -L "$DESKTOP_LAUNCHER" || "$existing_id" != "$LAUNCHER_ID" ]]; then
+    print -u2 "A different item named Mac Break.app already exists on the Desktop."
+    exit 1
+  fi
+fi
+ditto "$launcher" "$DESKTOP_LAUNCHER"
 
 mkdir -p "$INSTALL_DIR" "$AGENT_DIR"
 if [[ ! -e "$INSTALL_DIR/timing.conf" && ! -L "$INSTALL_DIR/timing.conf" ]]; then

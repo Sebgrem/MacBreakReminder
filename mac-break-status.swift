@@ -17,7 +17,9 @@ final class StatusController: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private let editTimingsMenuItem = NSMenuItem(title: "", action: #selector(editTimings), keyEquivalent: "")
   private let restartMenuItem = NSMenuItem(title: "", action: #selector(restartBreakTimer), keyEquivalent: "")
   private let suspendResumeMenuItem = NSMenuItem(title: "", action: #selector(toggleSuspendResume), keyEquivalent: "")
+  private let taichiMenuItem = NSMenuItem(title: "", action: #selector(toggleTaichiPopup), keyEquivalent: "")
   private let resetAllMenuItem = NSMenuItem(title: "", action: #selector(resetAll), keyEquivalent: "")
+  private let quitMenuItem = NSMenuItem(title: "", action: #selector(quitMacBreak), keyEquivalent: "")
   private let contextMenu = NSMenu()
   private var displayMode = 0
   private var configuration: MacBreakConfig { MacBreakConfig(path: configPath) }
@@ -36,8 +38,10 @@ final class StatusController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     contextMenu.addItem(NSMenuItem(title: "Edit texts…", action: #selector(editTexts), keyEquivalent: ""))
     contextMenu.addItem(restartMenuItem)
     contextMenu.addItem(suspendResumeMenuItem)
+    contextMenu.addItem(taichiMenuItem)
     contextMenu.addItem(.separator())
     contextMenu.addItem(resetAllMenuItem)
+    contextMenu.addItem(quitMenuItem)
     contextMenu.addItem(.separator())
     let versionItem = NSMenuItem(title: "Mac Break v\(WalkVersion.current)", action: nil, keyEquivalent: "")
     versionItem.isEnabled = false
@@ -81,6 +85,11 @@ final class StatusController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     restartMenuItem.title = configuration.text("MENU_RESTART_TEXT")
     suspendResumeMenuItem.title = configuration.text(breakTimerIsRunning() ? "MENU_SUSPEND_TEXT" : "MENU_RESUME_TEXT")
     resetAllMenuItem.title = configuration.text("MENU_RESET_ALL_TEXT")
+    let taichiTitle = configuration.text("MENU_TAICHI_TEXT")
+    taichiMenuItem.title = taichiTitle.isEmpty ? "Tai Chi video pop-up only" : taichiTitle
+    taichiMenuItem.state = configuration.integer("TAICHI_POPUP") == 1 ? .on : .off
+    let quitTitle = configuration.text("MENU_QUIT_TEXT")
+    quitMenuItem.title = quitTitle.isEmpty ? "Quit Mac Break" : quitTitle
     applyMenuTextColor(configuration)
   }
 
@@ -316,6 +325,17 @@ final class StatusController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     updateBreakTimerMenuState()
   }
 
+  @objc private func toggleTaichiPopup() {
+    let enabled = configuration.integer("TAICHI_POPUP") == 1
+    do {
+      try MacBreakConfig.replaceValues(at: configPath, with: ["TAICHI_POPUP": enabled ? "0" : "1"])
+      refreshConfiguredTexts()
+    } catch {
+      NSApp.activate(ignoringOtherApps: true)
+      NSAlert(error: error).runModal()
+    }
+  }
+
   @objc private func restartBreakTimer() {
     try? Data().write(to: URL(fileURLWithPath: restartBreakTimerPath), options: .atomic)
     try? Data().write(to: URL(fileURLWithPath: breakTimerStatePath), options: .atomic)
@@ -331,6 +351,38 @@ final class StatusController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     alert.addButton(withTitle: configuration.text("BUTTON_CANCEL_TEXT"))
     guard alert.runModal() == .alertFirstButtonReturn else { return }
     try? Data().write(to: URL(fileURLWithPath: resetAllPath), options: .atomic)
+  }
+
+  @objc private func quitMacBreak() {
+    let domain = "gui/\(getuid())"
+    // Unload the status agent last, since it owns this process.
+    for label in ["com.mac.break-reminder", "com.mac.break-status"] {
+      let service = "\(domain)/\(label)"
+      if runLaunchctl("print", service: service), !runLaunchctl("bootout", service: service) {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "Mac Break couldn’t quit."
+        alert.informativeText = "macOS couldn’t stop \(label)."
+        alert.runModal()
+        return
+      }
+    }
+    NSApp.terminate(nil)
+  }
+
+  private func runLaunchctl(_ command: String, service: String) -> Bool {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+    process.arguments = [command, service]
+    process.standardOutput = FileHandle.nullDevice
+    process.standardError = FileHandle.nullDevice
+    do {
+      try process.run()
+      process.waitUntilExit()
+      return process.terminationStatus == 0
+    } catch {
+      return false
+    }
   }
 
   private func row(label: String, description: String, field: NSTextField) -> NSStackView {

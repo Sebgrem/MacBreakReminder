@@ -9,6 +9,8 @@ readonly WALK_START_PATH="${0:A:h}/walk-started"
 readonly WALK_FINISH_PATH="${0:A:h}/walk-finished"
 readonly WALK_CANCEL_PATH="${0:A:h}/walk-cancelled"
 readonly WALK_TIMEOUT_PATH="${0:A:h}/walk-timeout"
+readonly TAICHI_SNOOZE_PATH="${0:A:h}/taichi-snoozed"
+readonly TAICHI_SNOOZE_SECONDS=60
 readonly WALK_STATE_PATH="${0:A:h}/walk-state"
 readonly ABSENCE_STATE_PATH="${0:A:h}/absence-state"
 readonly ALERT_ABSENCE_DISMISS_PATH="${0:A:h}/alert-absence-dismiss"
@@ -62,6 +64,7 @@ idle_milliseconds() {
 }
 
 notify_desk_absence() {
+  [[ "${TAICHI_POPUP:-0}" == 1 ]] && return
   "$ALERT_APP" --absence >/dev/null 2>&1 &
 }
 
@@ -74,6 +77,10 @@ send_reminder() {
   rm -f "$ALERT_ABSENCE_DISMISS_PATH"
   current_alert_session=$(uuidgen)
   print -r -- "$current_alert_session" > "$ALERT_SESSION_PATH"
+  if [[ "${TAICHI_POPUP:-0}" == 1 ]]; then
+    "$ALERT_APP" --taichi "$current_alert_session" >/dev/null 2>&1 &
+    return
+  fi
   "$ALERT_APP" "$WALK_DURATION_SECONDS" "$current_alert_session" "$last_exercise_at" "$skip_count" >/dev/null 2>&1 &
 }
 
@@ -240,7 +247,15 @@ while true; do
     clear_alert_session
   fi
 
+  if (( break_timer_enabled == 1 )) && consume_alert_signal "$TAICHI_SNOOZE_PATH"; then
+    reminder_sent=0
+    alert_retry_at=$((now + TAICHI_SNOOZE_SECONDS))
+    clear_alert_session
+  fi
+
   if (( break_timer_enabled == 1 )) && consume_alert_signal "$WALK_FINISH_PATH"; then
+    # The Tai Chi pop-up has no walk: its OK restarts the timer immediately.
+    integer restart_now=$((walking_active == 0))
     if (( walking_complete == 1 )); then
       last_exercise_at=$now
       skip_count=0
@@ -256,7 +271,7 @@ while true; do
     walking_waiting_for_idle=0
     walking_last_idle_milliseconds=-1
     reminder_sent=0
-    waiting_for_work=1
+    waiting_for_work=$((1 - restart_now))
     previous_tick=$now
     session_reset=1
     clear_alert_session

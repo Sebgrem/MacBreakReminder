@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import CoreAudio
 import AVFoundation
 import Speech
@@ -58,10 +59,12 @@ final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
   private let walkFinishPath = "\(FileManager.default.homeDirectoryForCurrentUser.path)/Library/Application Support/MacBreakReminder/walk-finished"
   private let walkCancelPath = "\(FileManager.default.homeDirectoryForCurrentUser.path)/Library/Application Support/MacBreakReminder/walk-cancelled"
   private let walkTimeoutPath = "\(FileManager.default.homeDirectoryForCurrentUser.path)/Library/Application Support/MacBreakReminder/walk-timeout"
+  private let taichiSnoozePath = "\(FileManager.default.homeDirectoryForCurrentUser.path)/Library/Application Support/MacBreakReminder/taichi-snoozed"
   private let walkStatePath = "\(FileManager.default.homeDirectoryForCurrentUser.path)/Library/Application Support/MacBreakReminder/walk-state"
   private let reminderSessionPath = "\(FileManager.default.homeDirectoryForCurrentUser.path)/Library/Application Support/MacBreakReminder/alert-session"
   private let absenceDismissPath = "\(FileManager.default.homeDirectoryForCurrentUser.path)/Library/Application Support/MacBreakReminder/alert-absence-dismiss"
   private let absenceMode = CommandLine.arguments.contains("--absence")
+  private let taichiMode = CommandLine.arguments.contains("--taichi")
   private let walkDuration = max(Int(CommandLine.arguments.dropFirst().first ?? "") ?? 90, 1)
   private let alertSession = CommandLine.arguments.dropFirst(2).first ?? ""
   private let lastExerciseAt = TimeInterval(CommandLine.arguments.dropFirst(3).first ?? "") ?? 0
@@ -245,7 +248,92 @@ final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     }
   }
 
+  // Small pop-up that never takes the keyboard focus; OK starts a new session period,
+  // the cross or Escape brings the pop-up back one minute later.
+  private func presentTaichiPopup() {
+    let configured = configuration.text("ALERT_TAICHI_TEXT")
+    let text = configured.isEmpty
+      ? "Time to watch the Tai Chi video.\nC’est le moment de regarder la vidéo de taï-chi." : configured
+    let label = NSTextField(wrappingLabelWithString: text)
+    label.font = .systemFont(ofSize: 16, weight: .medium)
+    label.preferredMaxLayoutWidth = 380
+    styleMessage(text, in: label)
+    let ok = NSButton(title: configuration.text("BUTTON_OK_TEXT"), target: self, action: #selector(confirmTaichi))
+    ok.controlSize = .large
+    let stack = NSStackView(views: [label, ok])
+    stack.orientation = .vertical
+    stack.spacing = 18
+    stack.edgeInsets = NSEdgeInsets(top: 22, left: 0, bottom: 22, right: 0)
+    NSLayoutConstraint.activate([
+      label.leadingAnchor.constraint(equalTo: stack.leadingAnchor, constant: 64),
+      label.trailingAnchor.constraint(equalTo: stack.trailingAnchor, constant: -64),
+    ])
+    let cross = NSButton(title: "", target: self, action: #selector(snoozeTaichi))
+    cross.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: "Remind me in 1 minute")?
+      .withSymbolConfiguration(.init(pointSize: 26, weight: .semibold))
+    cross.imagePosition = .imageOnly
+    cross.isBordered = false
+    cross.contentTintColor = .labelColor
+    cross.toolTip = "Remind me in 1 minute (Esc)"
+    cross.translatesAutoresizingMaskIntoConstraints = false
+    stack.addSubview(cross)
+    NSLayoutConstraint.activate([
+      cross.topAnchor.constraint(equalTo: stack.topAnchor, constant: 8),
+      cross.trailingAnchor.constraint(equalTo: stack.trailingAnchor, constant: -8),
+      cross.widthAnchor.constraint(equalToConstant: 44),
+      cross.heightAnchor.constraint(equalToConstant: 44),
+    ])
+
+    let panel = NSPanel(contentRect: .zero, styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
+    panel.title = configuration.text("ALERT_WINDOW_TITLE")
+    panel.level = .floating
+    panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+    panel.hidesOnDeactivate = false
+    panel.isReleasedWhenClosed = false
+    panel.contentView = stack
+    panel.setContentSize(stack.fittingSize)
+    panel.center()
+    window = panel
+    panel.orderFrontRegardless()
+    registerEscapeSnooze()
+
+    // The session ends when the timer is suspended, restarted or reset, or on desk absence.
+    absenceDismissTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+      guard let self else { return }
+      let session = try? String(contentsOfFile: self.reminderSessionPath, encoding: .utf8)
+      if session?.trimmingCharacters(in: .whitespacesAndNewlines) != self.alertSession { NSApp.terminate(nil) }
+    }
+  }
+
+  // The pop-up has no keyboard focus, so Escape is a system hot key while it is visible.
+  private func registerEscapeSnooze() {
+    var eventType = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+    InstallEventHandler(GetApplicationEventTarget(), { _, _, userData in
+      guard let userData else { return OSStatus(eventNotHandledErr) }
+      Unmanaged<AlertController>.fromOpaque(userData).takeUnretainedValue().snoozeTaichi()
+      return noErr
+    }, 1, &eventType, Unmanaged.passUnretained(self).toOpaque(), nil)
+    var hotKey: EventHotKeyRef?
+    let status = RegisterEventHotKey(UInt32(kVK_Escape), 0, EventHotKeyID(signature: 0x4D42524B, id: 1),
+                                     GetApplicationEventTarget(), 0, &hotKey)
+    if status != noErr { NSLog("Escape shortcut unavailable: \(status)") }
+  }
+
+  @objc private func snoozeTaichi() {
+    writeSignal(to: taichiSnoozePath)
+    NSApp.terminate(nil)
+  }
+
+  @objc private func confirmTaichi() {
+    writeSignal(to: walkFinishPath)
+    NSApp.terminate(nil)
+  }
+
   private func presentReminder() {
+    if taichiMode {
+      presentTaichiPopup()
+      return
+    }
     guard let screenFrame = NSScreen.main?.visibleFrame else {
       NSApp.terminate(nil)
       return
