@@ -253,7 +253,7 @@ final class AlertController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
   private func presentTaichiPopup() {
     let configured = configuration.text("ALERT_TAICHI_TEXT")
     let text = configured.isEmpty
-      ? "Time to watch the Tai Chi video.\nC’est le moment de regarder la vidéo de taï-chi." : configured
+      ? "Time to watch the Tai Chi video & drink water\nC’est le moment de regarder la vidéo de taï-chi & boire de l'eau" : configured
     let label = NSTextField(wrappingLabelWithString: text)
     label.font = .systemFont(ofSize: 16, weight: .medium)
     label.preferredMaxLayoutWidth = 380

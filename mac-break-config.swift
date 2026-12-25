@@ -1,7 +1,7 @@
 import AppKit
 
 enum WalkVersion {
-  static let current = "1.9"
+  static let current = "1.11"
 }
 
 struct MacBreakConfig {
@@ -26,6 +26,10 @@ struct MacBreakConfig {
 
   func text(_ key: String) -> String {
     values[key] ?? ""
+  }
+
+  func contains(_ key: String) -> Bool {
+    values[key] != nil
   }
 
   var encodedTextValues: [String: String] {

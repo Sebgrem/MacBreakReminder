@@ -112,9 +112,11 @@ final class StatusController: NSObject, NSApplicationDelegate, NSMenuDelegate {
   @objc private func editTexts() {
     NSApp.activate(ignoringOtherApps: true)
     let current = configuration
+    let defaults = defaultsConfiguration
     let catalogKey = "ALERT_ACTIVITY_CHOICES"
     let mainTexts = [
       (catalogKey, "Exercises"),
+      ("ALERT_TAICHI_TEXT", "Tai Chi pop-up"),
       ("ALERT_WINDOW_TITLE", "Window title"),
       ("ALERT_TAKE_WALK_TEXT", "Break invitation"),
       ("ALERT_WALK_STARTED_TEXT", "Break start"),
@@ -125,7 +127,7 @@ final class StatusController: NSObject, NSApplicationDelegate, NSMenuDelegate {
       ("BUTTON_OK_TEXT", "Start button"),
     ]
     let otherKeys = Set(current.encodedTextValues.keys)
-      .union(defaultsConfiguration.encodedTextValues.keys)
+      .union(defaults.encodedTextValues.keys)
       .subtracting(mainTexts.map { $0.0 })
     let fields = mainTexts + otherKeys.sorted().map { key in
       (key, key.replacingOccurrences(of: "_", with: " ").capitalized)
@@ -160,7 +162,8 @@ final class StatusController: NSObject, NSApplicationDelegate, NSMenuDelegate {
       editor.textContainer?.widthTracksTextView = true
       editor.font = .systemFont(ofSize: 14)
       editor.setAccessibilityLabel(title)
-      let value = current.text(key)
+      // Settings kept from an older version may lack newer texts.
+      let value = current.contains(key) ? current.text(key) : defaults.text(key)
       let initial = key == catalogKey ? value.components(separatedBy: "|").joined(separator: "\n\n") : value
       editor.string = initial
       entry.documentView = editor
